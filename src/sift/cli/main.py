@@ -1,7 +1,7 @@
 import typer
 from rich.console import Console
 
-from sift import __version__
+from sift import __version__, parent_watch
 
 app = typer.Typer(
     name="sift",
@@ -21,4 +21,5 @@ def _version(value: bool):
 def main(
     version: bool = typer.Option(None, "--version", callback=_version, is_eager=True, help="Show version."),
 ):
-    pass
+    # 每个 CLI 入口都经过本 callback:被 npm 启动器拉起时在此挂上父进程死亡守卫。
+    parent_watch.start()

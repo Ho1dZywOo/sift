@@ -52,19 +52,8 @@ echo "  sift $SE_VER installed (→ $LOCAL_BIN/sift)"
 echo ""
 echo "[2/3] Installing sift-guide..."
 
-SKILL_SRC="$(dirname "$0")/tools/skills/sift-guide"
-
-# Claude Code
-CC_DIR="${CLAUDE_CODE_SKILLS_DIR:-$HOME/.claude/skills}"
-mkdir -p "$CC_DIR/sift-guide"
-cp "$SKILL_SRC/SKILL.md" "$CC_DIR/sift-guide/SKILL.md"
-echo "  Claude Code:  $CC_DIR/sift-guide/"
-
-# opencode
-OC_DIR="${OPENCODE_SKILLS_DIR:-$HOME/.config/opencode/skills}"
-mkdir -p "$OC_DIR/sift-guide"
-cp "$SKILL_SRC/SKILL.md" "$OC_DIR/sift-guide/SKILL.md"
-echo "  opencode:     $OC_DIR/sift-guide/"
+# 拷贝逻辑不在脚本里再写一份:直接调 `sift guide install`(pip / 二进制 / npm 三种形态同一实现)
+"$LOCAL_BIN/sift" guide install
 
 # --- 3. Verify ---
 echo ""
