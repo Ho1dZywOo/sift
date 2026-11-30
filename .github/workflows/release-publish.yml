@@ -1,0 +1,299 @@
+name: Release Publish
+
+# npm 发布:preflight 对账 → 5 平台各打一个二进制并冒烟 → 组装 7 个 tgz 并校验 → 发布 → 读回验证。
+#
+#   dist_tag = beta   构建精确的 origin/main,版本自动生成为 X.Y.Z-beta.<yyyyMMdd>.<run>.<attempt>,
+#                     由本工作流打 tag;用于上线前验证。
+#   dist_tag = latest 检出 release_tag(须指向 package.json 版本对应的提交),直接面向全部用户发布,
+#                     并同时产出一个 GitHub Release(附件 = 5 个平台的裸二进制)。
+#
+#   mode = dry-run     只做 preflight + 构建 + 校验,不发布。
+#   mode = publish     真发布。同一时间只允许一个发布在跑(concurrency 不取消进行中的发布)。
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Required for latest; ignored for beta (beta tag is generated)"
+        required: false
+        type: string
+      confirm_version:
+        description: "Required for latest; ignored for beta"
+        required: false
+        type: string
+      mode:
+        description: "dry-run validates only; publish performs npm publication"
+        required: true
+        default: dry-run
+        type: choice
+        options:
+          - dry-run
+          - publish
+      dist_tag:
+        description: "Publish channel: beta for verification, latest goes straight to users"
+        required: true
+        default: beta
+        type: choice
+        options:
+          - beta
+          - latest
+
+permissions:
+  contents: read
+
+env:
+  NPM_CONFIG_REGISTRY: "https://registry.npmjs.org/"
+
+concurrency:
+  group: npm-release
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      source_sha: ${{ steps.version.outputs.source_sha }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.dist_tag == 'beta' && 'main' || inputs.release_tag }}
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Upgrade npm for Trusted Publishing
+        run: |
+          npm install --global npm@11.21.3
+          npm --version
+
+      - name: Fetch main
+        run: git fetch origin main:refs/remotes/origin/main --force
+
+      - name: Resolve release version
+        id: version
+        env:
+          DIST_TAG: ${{ inputs.dist_tag }}
+        run: |
+          if [ "$DIST_TAG" = "beta" ]; then
+            VERSION=$(node scripts/release/prepare-beta-version.mjs --print)
+          else
+            VERSION=$(node -p "require('./package.json').version")
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Build matrix from the target table
+        id: matrix
+        run: echo "matrix=$(node lib/targets.mjs --matrix)" >> "$GITHUB_OUTPUT"
+
+      - name: Validate release identity
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          CONFIRM_VERSION: ${{ inputs.confirm_version }}
+          MODE: ${{ inputs.mode }}
+          DIST_TAG: ${{ inputs.dist_tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ "$DIST_TAG" = "beta" ]; then
+            node scripts/release/preflight-publish.mjs --version "$VERSION" --mode "$MODE" --dist-tag beta
+          else
+            node scripts/release/preflight-publish.mjs --version "$VERSION" --tag "$RELEASE_TAG" --confirm "$CONFIRM_VERSION" --mode "$MODE" --dist-tag latest
+          fi
+
+  build-binaries:
+    needs: preflight
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.dist_tag == 'beta' && needs.preflight.outputs.source_sha || inputs.release_tag }}
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Apply generated beta version
+        if: inputs.dist_tag == 'beta'
+        run: node scripts/release/prepare-beta-version.mjs --version "${{ needs.preflight.outputs.version }}"
+
+      - name: Build and smoke binary
+        run: node scripts/release/build-binary.mjs --target ${{ matrix.target }}
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: sift-bin-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  pack:
+    needs:
+      - preflight
+      - build-binaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.dist_tag == 'beta' && needs.preflight.outputs.source_sha || inputs.release_tag }}
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Download binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: sift-bin-*
+          merge-multiple: true
+          path: dist
+
+      - name: Apply generated beta version
+        if: inputs.dist_tag == 'beta'
+        run: node scripts/release/prepare-beta-version.mjs --version "${{ needs.preflight.outputs.version }}"
+
+      - name: Pack release artifacts
+        run: node scripts/release/build-artifacts.mjs
+
+      - name: Verify release artifacts
+        run: node scripts/release/check-tarballs.mjs
+
+      - name: Smoke install (host = linux-x64)
+        run: node scripts/release/smoke-install.mjs
+
+      - name: Generate checksums
+        run: sha256sum release-artifacts/*.tgz > release-artifacts/SHA256SUMS
+
+      - name: Upload release candidates
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-candidates
+          path: release-artifacts/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs:
+      - preflight
+      - pack
+    if: inputs.mode == 'publish'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: npm-release
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.dist_tag == 'beta' && needs.preflight.outputs.source_sha || inputs.release_tag }}
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Upgrade npm for Trusted Publishing
+        run: |
+          npm install --global npm@11.21.3
+          npm --version
+
+      - name: Download release candidates
+        uses: actions/download-artifact@v4
+        with:
+          name: release-candidates
+          path: release-artifacts
+
+      - name: Verify downloaded checksums
+        run: sha256sum -c release-artifacts/SHA256SUMS
+
+      - name: Create beta release tag
+        if: inputs.dist_tag == 'beta'
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          TAG="v$VERSION"
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "tag $TAG already exists" >&2
+            exit 1
+          fi
+          git tag -a "$TAG" -m "beta release $VERSION"
+          git push origin "$TAG"
+
+      # 平台包先发:主包的 optionalDependencies 按精确版本引用它们,顺序反了主包装上去会缺二进制
+      - name: Publish packages to selected dist-tag
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+          DIST_TAG: ${{ inputs.dist_tag }}
+        run: |
+          for tgz in release-artifacts/sift-bin-*.tgz; do
+            npm publish "$tgz" --tag "$DIST_TAG" --access public --provenance
+          done
+          npm publish "./release-artifacts/context-sift-${VERSION}.tgz" --tag "$DIST_TAG" --access public --provenance
+          npm publish "./release-artifacts/cannbot-sift-${VERSION}.tgz" --tag "$DIST_TAG" --access public --provenance
+
+      # npm 发布后的读延迟实测可达 5 分钟:预算给 900 秒(insight 的 beta 与正式版各被 300 秒坑过一次)
+      - name: Verify selected dist-tag
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+          DIST_TAG: ${{ inputs.dist_tag }}
+        run: node scripts/release/verify-registry.mjs --tag "$DIST_TAG" --version "$VERSION" --wait-seconds 900 --poll-seconds 15
+
+  # 正式版同时产出一个 GitHub Release:附件是 5 个平台的裸二进制(与 npm 平台包里的逐字节相同)
+  github-release:
+    needs:
+      - preflight
+      - publish
+    if: inputs.mode == 'publish' && inputs.dist_tag == 'latest'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Download binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: sift-bin-*
+          merge-multiple: true
+          path: dist
+
+      - name: Stage release assets
+        run: |
+          mkdir -p assets
+          for target in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
+            cp "dist/$target/sift" "assets/sift-$target"
+          done
+          cp dist/win32-x64/sift.exe assets/sift-windows-x64.exe
+          (cd assets && sha256sum * > SHA256SUMS && ls -la)
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: gh release create "v$VERSION" assets/* --title "sift $VERSION" --generate-notes --verify-tag

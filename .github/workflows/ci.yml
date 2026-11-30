@@ -55,3 +55,30 @@ jobs:
 
       - name: Test
         run: pytest -q
+
+  # npm 分发层:启动器 / 目标表 / 打包链路的单元测试,再用宿主平台的真实二进制把
+  # build-binary → build-artifacts → check-tarballs → smoke-install 走一遍。
+  # 5 平台全量演练见 release-dry-run.yml;发布见 release-publish.yml。
+  npm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Unit tests (launcher, targets, packaging)
+        run: npm test
+
+      - name: Build host binary, pack and verify
+        run: |
+          node scripts/release/build-binary.mjs
+          node scripts/release/build-artifacts.mjs --targets linux-x64
+          node scripts/release/check-tarballs.mjs --targets linux-x64
+          node scripts/release/smoke-install.mjs

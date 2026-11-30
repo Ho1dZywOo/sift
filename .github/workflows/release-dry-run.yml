@@ -1,0 +1,134 @@
+name: Release Dry Run
+
+# 发布面的全链路演练:5 平台各打一个二进制并冒烟 → 组装 7 个 tgz → 结构校验 → 真实安装冒烟。
+# 不发布、不打 tag。PR 触及发布面时自动跑,也可手动触发。
+# 发布本身见 release-publish.yml。
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/release-*.yml"
+      - "bin/**"
+      - "lib/**"
+      - "package.json"
+      - "scripts/release/**"
+      - "src/sift/__init__.py"
+      - "src/sift/guide/**"
+      - "src/sift/parent_watch.py"
+      - "run.py"
+      - "pyproject.toml"
+      - "requirements.lock"
+      - "tests/npm/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-dry-run-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 构建矩阵从 lib/targets.mjs 出(与启动器查的是同一张表),不在这里手抄一份
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build matrix from the target table
+        id: matrix
+        run: echo "matrix=$(node lib/targets.mjs --matrix)" >> "$GITHUB_OUTPUT"
+
+  build-binaries:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Apply automatic beta version
+        env:
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          BETA_VERSION=$(node scripts/release/prepare-beta-version.mjs --print)
+          echo "beta version: $BETA_VERSION"
+          node scripts/release/prepare-beta-version.mjs --version "$BETA_VERSION"
+
+      - name: Build and smoke binary
+        run: node scripts/release/build-binary.mjs --target ${{ matrix.target }}
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: sift-bin-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  pack:
+    needs:
+      - plan
+      - build-binaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Download binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: sift-bin-*
+          merge-multiple: true
+          path: dist
+
+      - name: Apply automatic beta version
+        env:
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          BETA_VERSION=$(node scripts/release/prepare-beta-version.mjs --print)
+          node scripts/release/prepare-beta-version.mjs --version "$BETA_VERSION"
+
+      - name: Pack release artifacts
+        run: node scripts/release/build-artifacts.mjs
+
+      - name: Verify release artifacts
+        run: node scripts/release/check-tarballs.mjs
+
+      - name: Smoke install (host = linux-x64)
+        run: node scripts/release/smoke-install.mjs
+
+      - name: Generate checksums
+        run: sha256sum release-artifacts/*.tgz > release-artifacts/SHA256SUMS
+
+      - name: Upload release candidates
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-candidates
+          path: release-artifacts/
+          if-no-files-found: error
+          retention-days: 7
