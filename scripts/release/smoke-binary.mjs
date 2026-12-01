@@ -14,6 +14,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { SMOKE_COLUMNS, auditHelpProblem } from './util.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -36,24 +37,14 @@ if (!fs.existsSync(binaryPath)) {
   process.exit(2)
 }
 
-// 隔离 HOME:构建机 / 开发机上跑冒烟不碰真实 home
+// 隔离 HOME:构建机 / 开发机上跑冒烟不碰真实 home。COLUMNS 固定的原因见 util.mjs 的 SMOKE_COLUMNS
 const home = process.env.SIFT_SMOKE_HOME ? path.resolve(process.env.SIFT_SMOKE_HOME) : fs.mkdtempSync(path.join(os.tmpdir(), 'sift-smoke-home-'))
 const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'sift-smoke-work-'))
-// COLUMNS 固定:帮助文本由 rich 按控制台宽度排版,窄终端下长选项名会被截成「--transcr…」;
-// 冒烟断言的是选项存在,不是排版。runner 上没有 tty,宽度取自 os.get_terminal_size(),不可控。
-const SMOKE_COLUMNS = '120'
 const env = { ...process.env, HOME: home, USERPROFILE: home, PYTHONDONTWRITEBYTECODE: '1', COLUMNS: SMOKE_COLUMNS }
 const failures = []
 
 function exec(args, { cwd = workspace } = {}) {
   return spawnSync(binaryPath, args, { cwd, env, encoding: 'utf8', timeout: 120_000, maxBuffer: 64 * 1024 * 1024 })
-}
-
-// 去掉 ANSI 转义后的纯文本 + 最长行字符数(= 实际渲染宽度),写进失败详情
-function plain(result) {
-  const text = `${result.stdout}${result.stderr}`.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
-  const width = text.split(/\r?\n/).reduce((max, line) => Math.max(max, line.length), 0)
-  return { text, width }
 }
 
 function check(label, condition, detail) {
@@ -95,15 +86,9 @@ try {
   const guideOk = guide.status === 0 && skillFiles.every((file) => fs.existsSync(file) && fs.statSync(file).size > 1000)
   check('guide install', guideOk, `exit ${guide.status}, files ${skillFiles.map((file) => (fs.existsSync(file) ? 'present' : 'missing')).join('/')}`)
 
-  // 5. audit 子命令可加载(insight 直接调用的入口)。失败详情带实际输出和渲染宽度:退出 0 但断言不过时,
-  //    多半是排版把选项名截掉了,没有输出就无从判断
+  // 5. audit 子命令可加载(insight 直接调用的入口)
   const auditHelp = exec(['audit', '--help'])
-  const auditOut = plain(auditHelp)
-  check(
-    'audit --help',
-    auditHelp.status === 0 && auditOut.text.includes('--transcript'),
-    `exit ${auditHelp.status}, rendered width ${auditOut.width} (COLUMNS=${env.COLUMNS ?? 'unset'}), output ${JSON.stringify(auditOut.text.slice(0, 600))}`,
-  )
+  check('audit --help', auditHelpProblem(auditHelp) === null, auditHelpProblem(auditHelp))
 } finally {
   fs.rmSync(workspace, { recursive: true, force: true })
   if (!process.env.SIFT_SMOKE_HOME) fs.rmSync(home, { recursive: true, force: true })

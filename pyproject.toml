@@ -23,7 +23,7 @@ dev = [
 ]
 
 [project.scripts]
-sift = "sift.cli:app"
+sift = "sift.cli.main:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

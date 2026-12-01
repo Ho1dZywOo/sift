@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { BINARY_DIR, platformPackage, targetFor } from '../../lib/targets.mjs'
 import { REGISTRY } from './registry.mjs'
+import { SMOKE_COLUMNS, auditHelpProblem } from './util.mjs'
 
 export const SKILL_NAME = 'sift-guide'
 
@@ -20,6 +21,7 @@ export function makeSandbox(label) {
     ...process.env,
     HOME: home,
     USERPROFILE: home,
+    COLUMNS: SMOKE_COLUMNS,
     npm_config_audit: 'false',
     npm_config_cache: cache,
     npm_config_fund: 'false',
@@ -88,9 +90,9 @@ export function assertInstalled({ sandbox, prefix = sandbox.prefix, version, lab
   if (!platformDir) problems.push(`platform package ${hostPackage ?? '(unsupported host)'} was not installed under ${prefix}`)
 
   // 4. insight 直接调用的入口经启动器可达
-  const auditHelp = run(['audit', '--help'])
-  if (auditHelp.status !== 0 || !`${auditHelp.stdout}${auditHelp.stderr}`.includes('--transcript')) {
-    problems.push(`sift audit --help via launcher: exit ${auditHelp.status}`)
+  const auditHelpProblemText = auditHelpProblem(run(['audit', '--help']))
+  if (auditHelpProblemText !== null) {
+    problems.push(`sift audit --help via launcher: ${auditHelpProblemText}`)
   }
 
   if (problems.length > 0) throw new Error(`${label}:\n  ${problems.join('\n  ')}`)
