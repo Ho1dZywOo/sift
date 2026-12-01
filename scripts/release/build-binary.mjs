@@ -110,13 +110,20 @@ if (!fs.existsSync(binary)) {
   process.exit(1)
 }
 
-// 归档内容核对:数据文件必须在二进制里(见文件头说明)
+// 归档内容核对:数据文件必须在二进制里(见文件头说明)。
+// PyInstaller 写归档前对目标路径做 os.path.normpath 且不转回 /,所以 Windows 上的条目名是 sift\config\...;
+// 比较前统一分隔符。
 const listing = run(python, ['-m', 'PyInstaller.utils.cliutils.archive_viewer', '--list', '--brief', binary], {
   cwd: root,
   timeout: 300_000,
   maxBuffer: 256 * 1024 * 1024,
 })
-const missing = REQUIRED_BUNDLE_DATA.filter((entry) => !listing.split(/\r?\n/).some((line) => line.trim().replace(/^['"]|['"]$/g, '') === `sift/${entry}`))
+const archiveEntries = new Set(
+  listing
+    .split(/\r?\n/)
+    .map((line) => line.trim().replace(/^['"]|['"]$/g, '').replace(/\\/g, '/')),
+)
+const missing = REQUIRED_BUNDLE_DATA.filter((entry) => !archiveEntries.has(`sift/${entry}`))
 if (missing.length > 0) {
   console.error(`[build-binary] data files missing from the frozen bundle: ${missing.join(', ')}`)
   process.exit(1)
