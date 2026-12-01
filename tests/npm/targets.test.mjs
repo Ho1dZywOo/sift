@@ -2,11 +2,13 @@
 
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { PLATFORM_PACKAGE_PREFIX, TARGETS, buildMatrix, platformPackage, releaseAsset, targetByName, targetFor } from '../../lib/targets.mjs'
 import { optionalDependencies } from '../../scripts/release/packages.mjs'
+import { applyVersion, readVersions } from '../../scripts/release/version.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
@@ -59,6 +61,25 @@ test('package.json optionalDependencies pin every platform package to the packag
   assert.deepEqual(Object.keys(pkg.optionalDependencies).sort(), TARGETS.map((target) => platformPackage(target)).sort())
   for (const [name, range] of Object.entries(pkg.optionalDependencies)) assert.equal(range, pkg.version, `${name} must be pinned exactly`)
   assert.equal(pkg.dependencies, undefined)
+})
+
+test('applyVersion (beta 自动版本) rewrites the package version, the platform pins and the embedded version together', () => {
+  // 在临时副本上改写,不碰源码仓
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'sift-apply-version-'))
+  fs.mkdirSync(path.join(copy, 'src', 'sift'), { recursive: true })
+  fs.copyFileSync(path.join(root, 'package.json'), path.join(copy, 'package.json'))
+  fs.copyFileSync(path.join(root, 'pyproject.toml'), path.join(copy, 'pyproject.toml'))
+  fs.copyFileSync(path.join(root, 'src', 'sift', '__init__.py'), path.join(copy, 'src', 'sift', '__init__.py'))
+
+  applyVersion(copy, '9.8.7-beta.20260101.1.1')
+
+  const rewritten = JSON.parse(fs.readFileSync(path.join(copy, 'package.json'), 'utf8'))
+  assert.equal(rewritten.version, '9.8.7-beta.20260101.1.1')
+  assert.deepEqual(rewritten.optionalDependencies, optionalDependencies('9.8.7-beta.20260101.1.1'))
+  const versions = readVersions(copy)
+  assert.equal(versions.python, '9.8.7-beta.20260101.1.1')
+  assert.equal(versions.pyproject, pkg.version, 'pyproject keeps the source version (pip metadata is not rewritten)')
+  fs.rmSync(copy, { recursive: true, force: true })
 })
 
 test('version is in sync across package.json, src/sift/__init__.py and pyproject.toml', () => {

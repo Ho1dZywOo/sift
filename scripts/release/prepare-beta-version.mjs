@@ -1,5 +1,5 @@
 // beta 自动版本:基于 7 个包在 registry 上的全部 dist-tag 推出下一个 `X.Y.Z-beta.<yyyyMMdd>.<run>.<attempt>`,
-// 改写 package.json 与 src/sift/__init__.py(二进制内嵌的版本来自后者)。
+// 改写 package.json(版本号 + 5 个平台包的精确锁定)与 src/sift/__init__.py(二进制内嵌的版本来自后者)。
 //
 //   node scripts/release/prepare-beta-version.mjs --print            只算不改
 //   node scripts/release/prepare-beta-version.mjs [--version X]      改写(给定版本则不再推导)

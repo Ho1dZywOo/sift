@@ -2,14 +2,15 @@
 
 import io
 import os
+import re
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 
 import sift.stdio as stdio
 
 ROOT = Path(__file__).resolve().parent.parent
+ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
 def _stream(encoding: str) -> io.TextIOWrapper:
@@ -51,8 +52,8 @@ def test_stream_without_reconfigure_is_ignored(monkeypatch):
 
 def test_every_process_entry_goes_through_main():
     """pip 的 console script 与 PyInstaller 的 run.py 都必须经 main():输出流编码只在那里设。"""
-    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert pyproject["project"]["scripts"]["sift"] == "sift.cli.main:main"
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert re.search(r'^sift = "sift\.cli\.main:main"$', pyproject, re.M)
 
     run_py = (ROOT / "run.py").read_text(encoding="utf-8")
     assert "from sift.cli.main import main" in run_py
@@ -60,7 +61,10 @@ def test_every_process_entry_goes_through_main():
 
 
 def test_entry_point_prints_chinese_help_through_a_non_utf8_stdout():
-    """子进程里把 stdout 逼成 cp1252(Windows 管道的条件),经 run.py 入口打中文帮助必须成功且是 UTF-8。"""
+    """子进程里把 stdout 逼成 cp1252(Windows 管道的条件),经 run.py 入口打中文帮助必须成功且是 UTF-8。
+
+    CI 上(GITHUB_ACTIONS)typer 会强制终端模式输出带 ANSI 转义,断言前去掉。
+    """
     env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONPATH": str(ROOT / "src"), "COLUMNS": "120"}
     result = subprocess.run(
         [sys.executable, str(ROOT / "run.py"), "audit", "--help"],
@@ -68,7 +72,7 @@ def test_entry_point_prints_chinese_help_through_a_non_utf8_stdout():
         capture_output=True,
         timeout=120,
     )
-    out = result.stdout.decode("utf-8", "replace")
+    out = ANSI_ESCAPE.sub("", result.stdout.decode("utf-8", "replace"))
 
     assert result.returncode == 0, result.stderr.decode("utf-8", "replace")[-800:]
     assert "--transcript" in out

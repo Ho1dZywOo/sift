@@ -7,6 +7,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { optionalDependencies } from './packages.mjs'
 
 const INIT_PATTERN = /^__version__ = "([^"]+)"$/m
 const PYPROJECT_PATTERN = /^version = "([^"]+)"$/m
@@ -30,11 +31,13 @@ export function readPackageVersion(root) {
   return JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version
 }
 
-// 改写 package.json 与 src/sift/__init__.py(二进制内嵌的就是后者)
+// 改写 package.json(版本号 + 5 个平台包的精确锁定,二者必须同步,否则 build-artifacts 的一致性检查会拦下)
+// 与 src/sift/__init__.py(二进制内嵌的就是后者)
 export function applyVersion(root, version) {
   const packagePath = path.join(root, 'package.json')
   const pkg = JSON.parse(fs.readFileSync(packagePath, 'utf8'))
   pkg.version = version
+  pkg.optionalDependencies = optionalDependencies(version)
   fs.writeFileSync(packagePath, `${JSON.stringify(pkg, null, 2)}\n`)
 
   const init = read(root, 'src/sift/__init__.py', INIT_PATTERN, '__version__')
