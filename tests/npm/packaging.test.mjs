@@ -69,7 +69,8 @@ test('build-artifacts + check-tarballs: full five-target set', () => {
     assert.deepEqual(manifest.bin, { sift: './bin/sift.mjs' })
     for (const [name, range] of Object.entries(manifest.optionalDependencies)) assert.equal(range, pkg.version, name)
 
-    // cannbot 脸:可执行面逐字节相同,只有 package.json 品牌字段不同,零主品牌字样
+    // cannbot-sift:bin / lib 与 context-sift 完全相同,只有 package.json 的包名 / 描述 / 关键词不同,
+    // 且脚本里不出现 context-sift
     const cannbot = path.join(out, `cannbot-sift-${pkg.version}.tgz`)
     for (const entry of ['bin/sift.mjs', 'lib/launch.mjs', 'lib/targets.mjs']) {
       assert.equal(tarRead(cannbot, entry), tarRead(main, entry), `${entry} must be byte-identical across brands`)

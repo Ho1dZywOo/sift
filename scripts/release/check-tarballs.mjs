@@ -3,7 +3,7 @@
 //   node scripts/release/check-tarballs.mjs [--dir release-artifacts] [--targets a,b]
 //
 // 主包 ×2:文件白名单精确相等(多一个少一个都算泄漏 / 缺失)、清单字段(bin / engines /
-// optionalDependencies 精确锁定 / publishConfig / repository / 无任何安装脚本)、可执行面零对方品牌字样。
+// optionalDependencies 精确锁定 / publishConfig / repository / 无任何安装脚本)、脚本里不出现对方品牌的包名。
 // 平台包 ×5:文件白名单、os / cpu 约束、二进制可执行位(7zip-bin 的 0644 教训:tarball 里丢了
 // 可执行位,装上去 spawn 直接 EACCES)。
 
@@ -97,8 +97,8 @@ for (const name of MAIN_PACKAGES) {
   }
   if (manifest.dependencies !== undefined || manifest.peerDependencies !== undefined) note(`${name}: only optionalDependencies are allowed`)
 
-  // 品牌边界:可执行面(bin / lib)必须品牌中性——cannbot 包内不得出现主品牌包名,
-  // 主包内不得出现 cannbot 包名。README / LICENSE / NOTICE 是同时面向两个品牌的文档,不在此列。
+  // 品牌边界:bin / lib 里的脚本不写死任一品牌的包名——cannbot 包内不得出现 context-sift,
+  // 主包内不得出现 cannbot-sift。README / LICENSE / NOTICE 是同时面向两个品牌的文档,不检查。
   const forbiddenBrand = name === 'cannbot-sift' ? 'context-sift' : 'cannbot-sift'
   for (const entry of actual.filter((file) => /\.(mjs)$/.test(file))) {
     if (readEntry(file, entry).includes(forbiddenBrand)) note(`${name}: brand leak "${forbiddenBrand}" in ${entry}`)

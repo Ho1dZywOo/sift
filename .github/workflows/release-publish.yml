@@ -265,7 +265,7 @@ jobs:
           DIST_TAG: ${{ inputs.dist_tag }}
         run: node scripts/release/verify-registry.mjs --tag "$DIST_TAG" --version "$VERSION" --wait-seconds 900 --poll-seconds 15
 
-  # 正式版同时产出一个 GitHub Release:附件是 5 个平台的裸二进制(与 npm 平台包里的逐字节相同)
+  # 正式版同时产出一个 GitHub Release:附件是 5 个平台的裸二进制(与 npm 平台包里的是同一份文件)
   github-release:
     needs:
       - preflight

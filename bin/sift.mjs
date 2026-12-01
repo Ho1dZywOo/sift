@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `sift` 命令:全局安装 npm 主包(双品牌任一)后,PATH 上的 `sift` 指向本文件。
+// `sift` 命令:全局安装本包(任一品牌)后,PATH 上的 `sift` 指向本文件。
 // 薄入口:定位与拉起的逻辑在 lib/launch.mjs。
 
 import { LaunchError, launch } from '../lib/launch.mjs'

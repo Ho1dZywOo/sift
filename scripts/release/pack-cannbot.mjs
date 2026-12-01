@@ -1,12 +1,12 @@
-// cannbot 品牌主包:与 context-sift 逐字节相同的 bin / lib,只有 package.json 的
-// name / description / keywords 不同——sift 自身没有可翻转的品牌面(命令 `sift`、环境变量 SIFT_*、
-// 缓存 ~/.cache/sift 全部中性,insight 双品牌都按裸名 spawn("sift")),cannbot-sift 的意义在于
-// cannbot 用户按 cannbot-* 的习惯找到并安装它。
+// cannbot 品牌主包:bin / lib 与 context-sift 是同一份文件,只有 package.json 的
+// name / description / keywords 不同。sift 本身没有任何带品牌名的部分(命令 `sift`、环境变量
+// SIFT_*、缓存 ~/.cache/sift 两个品牌都一样,insight 也都是按裸名 spawn("sift") 调用),
+// 所以发布 cannbot-sift 只是为了让 cannbot 用户能按 cannbot-* 的命名习惯找到并安装它。
 //
 //   node scripts/release/pack-cannbot.mjs --out <dir>  →  <dir>/cannbot-sift-<version>.tgz
 //
 // 机制同 cpx / insight 的 pack-cannbot:取主包真实清单 → staging → 改写 package.json → npm pack。
-// 品牌泄漏哨兵:staging 内任何文本文件出现主品牌的包名即失败(主包文件应品牌中性)。
+// 检查:staging 内其它文本文件不得出现 context-sift 这个包名(主包的脚本不该写死任一品牌的包名)。
 
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -45,7 +45,7 @@ for (const rel of files) {
 
 const leaks = []
 for (const rel of files) {
-  // package.json 的品牌字段就是在这里改写的;README 同时面向两个品牌,不在哨兵范围
+  // package.json 里的包名 / 描述 / 关键词就是在这里改写的;README 同时面向两个品牌,不检查
   if (rel === 'package.json' || rel === 'README.md') continue
   const text = fs.readFileSync(path.join(STAGING, rel), 'utf8')
   if (text.includes(SOURCE_BRAND)) leaks.push(rel)

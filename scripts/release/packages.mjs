@@ -1,4 +1,4 @@
-// 发布面的包清单:2 个主包(双品牌)+ 5 个平台包(中性名,两个品牌共用同一套二进制)。
+// 要发布的包:2 个主包(context-sift / cannbot-sift)+ 5 个平台包(包名不带品牌,两个主包共用同一套二进制)。
 
 import { TARGETS, platformPackage } from '../../lib/targets.mjs'
 
