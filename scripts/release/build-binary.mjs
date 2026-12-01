@@ -8,10 +8,14 @@
 // 产物:<out>/<target>/sift(.exe);中间文件在 build/pyinstaller/<target>/。同一份产物喂两条分发线:
 // npm 平台包、GitHub Release 附件。
 //
-// --collect-data sift 不可省:sift 自带 6 个非 .py 数据文件(5 个报告模板 + defaults.yaml)
-// 外加 sift-guide 的 SKILL.md。旧 release.yml 漏了它,打出的二进制 report 写出 63 字节的
-// 「viewer.html not found」存根还返回 0、audit / eval 直接 FileNotFoundError。构建后按清单
-// 核对归档内容,缺一即失败。
+// 包数据(5 个报告模板、defaults.yaml、sift-guide 的 SKILL.md)按下面的 REQUIRED_BUNDLE_DATA 清单逐个
+// --add-data 打进去,构建后再按同一份清单核对归档内容,缺一即失败。
+//
+// 不用 --collect-data sift:它按包名在模块搜索路径上找 `sift`,而路径第一位是仓库根目录。GitHub 的检出目录
+// 固定是 .../<仓名>/<仓名>,对本仓就是 .../sift/sift——仓库根目录本身就是一个叫 sift、没有 __init__.py 的目录;
+// 在没有 pip 安装 sift 的环境里(CI 正是如此)find_spec('sift') 只命中它,数据收集被整个跳过,只留一行 WARNING。
+// 旧 release.yml 则是根本没带数据文件:打出的二进制 report 写出 63 字节的「viewer.html not found」存根还返回 0、
+// audit / eval 直接 FileNotFoundError。
 
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -24,7 +28,8 @@ import { readVersions } from './version.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
-// 二进制内必须带上的包数据(相对包根 sift/)
+// 二进制内必须带上的包数据(相对包根 sift/)。src/sift 下全部非 .py 文件就是这个清单:
+// 打进去(--add-data)和构建后核对都只认这一份,新增包数据时必须同步加到这里。
 export const REQUIRED_BUNDLE_DATA = [
   'config/defaults.yaml',
   'guide/SKILL.md',
@@ -86,7 +91,11 @@ run(
     '--onefile',
     '--name', 'sift',
     '--paths', 'src',
-    '--collect-data', 'sift',
+    // 源文件必须用绝对路径:PyInstaller 把 --add-data 里的相对路径按 .spec 所在目录解析,而 spec 在 build/ 下
+    ...REQUIRED_BUNDLE_DATA.flatMap((entry) => [
+      '--add-data',
+      `${path.resolve(root, 'src', 'sift', entry)}:${path.posix.dirname(path.posix.join('sift', entry))}`,
+    ]),
     '--distpath', targetDir,
     '--workpath', workDir,
     '--specpath', workDir,

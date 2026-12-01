@@ -117,6 +117,6 @@ def test_cli_lists_install_subcommand():
 
 
 def test_skill_source_is_shipped_inside_the_package():
-    """单一来源在包内(pip 的 package-data / PyInstaller 的 --collect-data sift 都靠这个位置)。"""
+    """单一来源在包内(pip 的 package-data / PyInstaller 的 --add-data 清单都靠这个位置)。"""
     assert SKILL_SOURCE.is_file()
     assert SKILL_SOURCE.parent == Path(sift.guide.__file__).parent

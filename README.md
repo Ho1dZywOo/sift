@@ -463,6 +463,6 @@ sift 有两条分发线，共用同一份构建：
 
 - **版本三处一致**：`package.json`、`src/sift/__init__.py`、`pyproject.toml [project]`。`latest` 发布前 preflight 对账，不一致即失败。
 - **目标表单一来源**：`lib/targets.mjs` 同时喂启动器、构建矩阵与打包校验。
-- **构建必须带 `--collect-data sift`**：sift 自带 7 个非 `.py` 数据文件（5 个报告模板、`defaults.yaml`、sift-guide 的 `SKILL.md`），漏掉时二进制能启动但 `report` / `audit` / `eval` 是坏的。`scripts/release/build-binary.mjs` 构建后按清单核对归档内容。
+- **包数据按清单逐个打进二进制**：sift 自带 7 个非 `.py` 数据文件（5 个报告模板、`defaults.yaml`、sift-guide 的 `SKILL.md`），漏掉时二进制能启动但 `report` / `audit` / `eval` 是坏的。`scripts/release/build-binary.mjs` 用 `--add-data` 按清单逐个打入，构建后再按同一份清单核对归档内容。不用 `--collect-data sift`：GitHub 的检出目录是 `.../sift/sift`，仓库根目录会遮住同名包，数据收集会被静默跳过。
 - **PyInstaller 不能交叉编译**：每个平台在对应架构的 runner 上打；linux 产物绑定构建机的 glibc，故用 `ubuntu-22.04` 作基线。
 - **本地演练**：`node scripts/release/build-binary.mjs`（宿主平台）→ `node scripts/release/build-artifacts.mjs --targets linux-x64` → `npm run release:verify`。
