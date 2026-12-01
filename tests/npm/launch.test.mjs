@@ -164,6 +164,23 @@ test('ensureGuide honours SIFT_GUIDE=off and does not stamp a failed install', s
   })
 })
 
+test('ensureGuide resolves true even when the stamp cannot be written (marker failure must not kill the launcher)', skipOnWindows, async () => {
+  await withTemp(async (dir) => {
+    const record = path.join(dir, 'record.json')
+    const fake = writeFakeSift(dir)
+    // 父组件是普通文件 → mkdirSync 必抛 ENOTDIR(root 也拦得住),模拟 ~/.cache/sift 被 sudo 写成 root 属主 / 磁盘满
+    const blocker = path.join(dir, 'blocker')
+    fs.writeFileSync(blocker, '')
+    const stamp = path.join(blocker, 'guide-installed')
+    const warnings = []
+    const env = { ...process.env, RECORD: record }
+
+    const outcome = await ensureGuide({ binary: fake, env, stamp, warn: (message) => warnings.push(message) })
+    assert.equal(outcome, true, 'guide install is idempotent; a failed marker write must resolve true, not throw')
+    assert.match(warnings[0], /sift-guide skill installed/)
+  })
+})
+
 test('launch does not pre-install the guide when the command itself is `sift guide ...`', skipOnWindows, async () => {
   await withTemp(async (dir) => {
     const record = path.join(dir, 'record.json')

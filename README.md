@@ -466,3 +466,4 @@ sift 有两条分发线，共用同一份构建：
 - **包数据按清单逐个打进二进制**：sift 自带 7 个非 `.py` 数据文件（5 个报告模板、`defaults.yaml`、sift-guide 的 `SKILL.md`），漏掉时二进制能启动但 `report` / `audit` / `eval` 是坏的。`scripts/release/build-binary.mjs` 用 `--add-data` 按清单逐个打入，构建后再按同一份清单核对归档内容。不用 `--collect-data sift`：GitHub 的检出目录是 `.../sift/sift`，仓库根目录会遮住同名包，数据收集会被静默跳过。
 - **PyInstaller 不能交叉编译**：每个平台在对应架构的 runner 上打；linux 产物绑定构建机的 glibc，故用 `ubuntu-22.04` 作基线。
 - **本地演练**：`node scripts/release/build-binary.mjs`（宿主平台）→ `node scripts/release/build-artifacts.mjs --targets linux-x64` → `npm run release:verify`。
+- **Promote/Publish 的 OIDC 前置**：npm ≥ 11.21（两条工作流已钉 11.21.3），且 context-sift / cannbot-sift 各要在 npmjs.com 的 trusted publisher 里**按工作流文件各自立一条配置**（environment 用 `npm-release`）：`release-promote.yml` 那条须显式勾选 **Allow npm dist-tag**（默认关闭，`npm publish` 不带 dist-tag 权限），`release-publish.yml` 那条须显式允许 `npm publish`（2026-09 之后新建的 trusted publisher 默认只允许 `npm stage publish`）。漏掉其一，Promote 首跑会在 `dist-tag add` 上 `ENEEDAUTH`/403。

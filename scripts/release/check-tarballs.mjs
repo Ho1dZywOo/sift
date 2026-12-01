@@ -46,7 +46,8 @@ function tar(file, args) {
   return result.stdout
 }
 
-// path → { mode, size }(tar -tv 的列:mode owner size date time path)
+// path → { mode, size }。tar -tv 的列序随实现而异:GNU tar 是 mode owner/group size date time path,
+// macOS bsdtar 是 mode links owner group size …,后者 parts[2] 落到 owner 上,size 解析成 NaN(调用方按非有限值判失败)。
 function tarEntries(file) {
   const entries = new Map()
   for (const line of tar(file, ['-tvzf']).split('\n')) {
@@ -128,9 +129,11 @@ for (const target of targets) {
   if (manifest.publishConfig?.access !== 'public') note(`${name}: publishConfig.access must be public`)
 
   const { mode, size } = entries.get(binary) ?? { mode: undefined, size: 0 }
+  const sizeDisplay = Number.isFinite(size) ? `${(size / 1048576).toFixed(1)} MB` : 'unparseable size'
   if (!mode || !/^.rwx/.test(mode)) note(`${name}: ${binary} must be executable in the tarball, mode is ${mode}`)
-  if (size < 5_000_000) note(`${name}: ${binary} is only ${size} bytes — not a real sift build`)
-  console.log(`[release-check] ${name}@${manifest.version}: ${actual.length} files, binary ${(size / 1048576).toFixed(1)} MB, mode ${mode}`)
+  // NaN < 5MB 恒为 false(bsdtar 列序下 size 解析失败),会让「不是真构建」这道哨兵静默失效;非有限值一律按失败算。
+  if (!Number.isFinite(size) || size < 5_000_000) note(`${name}: ${binary} is only ${Number.isFinite(size) ? `${size} bytes` : 'an unparseable size'} — not a real sift build`)
+  console.log(`[release-check] ${name}@${manifest.version}: ${actual.length} files, binary ${sizeDisplay}, mode ${mode}`)
 }
 
 if (errors.length > 0) {

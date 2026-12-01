@@ -141,6 +141,41 @@ test('check-tarballs fails when the full set is expected but a platform artifact
   }
 })
 
+test('check-tarballs rejects a platform package when the tar listing yields no finite size (bsdtar column order)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sift-pack-test-'))
+  try {
+    const binaries = path.join(dir, 'binaries')
+    const out = path.join(dir, 'out')
+    fakeBinaries(binaries)
+    assert.equal(node('build-artifacts.mjs', ['--binaries', binaries, '--out', out, '--targets', 'linux-x64']).status, 0)
+
+    const realTar = spawnSync('which', ['tar'], { encoding: 'utf8' }).stdout.trim() || 'tar'
+    const binDir = path.join(dir, 'bin')
+    fs.mkdirSync(binDir)
+    // 桩 tar:对平台包的 -tvzf 输出 macOS bsdtar 列序(mode links owner group size …),主包与 -xOf 仍走真 tar
+    const stub = path.join(binDir, 'tar')
+    fs.writeFileSync(stub, [
+      '#!/usr/bin/env node',
+      "const { spawnSync } = require('node:child_process')",
+      'const args = process.argv.slice(2)',
+      "const delegate = () => { const r = spawnSync(process.env.REAL_TAR, args, { stdio: 'inherit' }); process.exit(r.status ?? 1) }",
+      "if (!args.includes('-tvzf') || !/sift-bin-/.test(args[args.length - 1])) delegate()",
+      "console.log('-rw-r--r--  0 owner   group   11358 Jan  1 12:00 package/LICENSE')",
+      "console.log('-rw-r--r--  0 owner   group    1272 Jan  1 12:00 package/NOTICE.md')",
+      "console.log('-rw-r--r--  0 owner   group     842 Jan  1 12:00 package/package.json')",
+      "console.log('-rwxr-xr-x  0 owner   group 6291456 Jan  1 12:00 package/binary/sift')",
+    ].join('\n'), { mode: 0o755 })
+
+    const check = spawnSync(process.execPath, [path.join(root, 'scripts/release/check-tarballs.mjs'), '--dir', out, '--targets', 'linux-x64'], {
+      cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${binDir}:${process.env.PATH}`, REAL_TAR: realTar },
+    })
+    assert.notEqual(check.status, 0, check.stdout)
+    assert.match(check.stderr, /not a real sift build/, 'a non-finite binary size must fail loudly, not silently pass')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('stage-release-assets derives asset names from the target table, not a hardcoded list', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sift-stage-test-'))
   try {
