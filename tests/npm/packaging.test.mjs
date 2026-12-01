@@ -2,13 +2,14 @@
 // 真二进制的行为由 build-binary.mjs 的冒烟与 smoke-install.mjs 覆盖(需要 PyInstaller,不在这里跑)。
 
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { TARGETS, platformPackage } from '../../lib/targets.mjs'
+import { TARGETS, platformPackage, releaseAsset } from '../../lib/targets.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
@@ -134,6 +135,35 @@ test('check-tarballs fails when the full set is expected but a platform artifact
     const check = node('check-tarballs.mjs', ['--dir', out])
     assert.notEqual(check.status, 0)
     assert.match(check.stderr, /missing artifact: .*sift-bin-(?!linux-x64)[a-z0-9-]+-/)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('stage-release-assets derives asset names from the target table, not a hardcoded list', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sift-stage-test-'))
+  try {
+    const binaries = path.join(dir, 'binaries')
+    const out = path.join(dir, 'assets')
+    fakeBinaries(binaries)
+
+    const stage = node('stage-release-assets.mjs', ['--binaries', binaries, '--out', out])
+    assert.equal(stage.status, 0, stage.stderr)
+
+    // 附件名 = sift-<target.name>[.exe],只由 lib/targets.mjs 派生;多一个少一个都算漂移
+    const expected = [...TARGETS.map((target) => releaseAsset(target)), 'SHA256SUMS'].sort()
+    assert.deepEqual(fs.readdirSync(out).sort(), expected)
+
+    // 每个附件与平台包里的二进制逐字节相同;SHA256SUMS 覆盖全部附件且哈希正确
+    const sums = fs.readFileSync(path.join(out, 'SHA256SUMS'), 'utf8').trim().split('\n').sort()
+    assert.equal(sums.length, TARGETS.length)
+    for (const target of TARGETS) {
+      const asset = path.join(out, releaseAsset(target))
+      const source = path.join(binaries, target.name, target.binary)
+      assert.equal(fs.readFileSync(asset).equals(fs.readFileSync(source)), true, `${target.name} asset must match its binary`)
+      const hash = createHash('sha256').update(fs.readFileSync(asset)).digest('hex')
+      assert.ok(sums.includes(`${hash}  ${releaseAsset(target)}`), `${target.name} must be checksummed`)
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

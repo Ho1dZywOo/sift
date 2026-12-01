@@ -276,6 +276,16 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Download binaries
         uses: actions/download-artifact@v4
         with:
@@ -284,13 +294,7 @@ jobs:
           path: dist
 
       - name: Stage release assets
-        run: |
-          mkdir -p assets
-          for target in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
-            cp "dist/$target/sift" "assets/sift-$target"
-          done
-          cp dist/win32-x64/sift.exe assets/sift-windows-x64.exe
-          (cd assets && sha256sum * > SHA256SUMS && ls -la)
+        run: node scripts/release/stage-release-assets.mjs
 
       - name: Create GitHub Release
         env:

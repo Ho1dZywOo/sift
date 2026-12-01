@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { PLATFORM_PACKAGE_PREFIX, TARGETS, buildMatrix, platformPackage, targetByName, targetFor } from '../../lib/targets.mjs'
+import { PLATFORM_PACKAGE_PREFIX, TARGETS, buildMatrix, platformPackage, releaseAsset, targetByName, targetFor } from '../../lib/targets.mjs'
 import { optionalDependencies } from '../../scripts/release/packages.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -42,6 +42,16 @@ test('build matrix covers every target with its runner', () => {
     TARGETS.map((target) => target.name).sort(),
   )
   for (const entry of matrix.include) assert.equal(entry.runner, targetByName(entry.target).runner)
+})
+
+test('releaseAsset names each attachment from the target name and binary suffix', () => {
+  assert.deepEqual(
+    TARGETS.map((target) => releaseAsset(target)).sort(),
+    ['sift-darwin-arm64', 'sift-darwin-x64', 'sift-linux-arm64', 'sift-linux-x64', 'sift-win32-x64.exe'],
+  )
+  for (const target of TARGETS) {
+    assert.equal(releaseAsset(target), `sift-${target.name}${target.binary.endsWith('.exe') ? '.exe' : ''}`)
+  }
 })
 
 test('package.json optionalDependencies pin every platform package to the package version', () => {

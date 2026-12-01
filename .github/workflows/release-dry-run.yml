@@ -31,17 +31,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 构建矩阵从 lib/targets.mjs 出(与启动器查的是同一张表),不在这里手抄一份
+  # 构建矩阵从 lib/targets.mjs 出(与启动器查的是同一张表),不在这里手抄一份;
+  # beta 版本也在 plan 里只算一次,经 output 下传,build-binaries / pack 不再各自 `--print` 推导。
   plan:
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      - name: Resolve automatic beta version
+        id: version
+        env:
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: echo "version=$(node scripts/release/prepare-beta-version.mjs --print)" >> "$GITHUB_OUTPUT"
 
       - name: Build matrix from the target table
         id: matrix
@@ -66,13 +75,7 @@ jobs:
           python-version: "3.12"
 
       - name: Apply automatic beta version
-        env:
-          GITHUB_RUN_NUMBER: ${{ github.run_number }}
-          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
-        run: |
-          BETA_VERSION=$(node scripts/release/prepare-beta-version.mjs --print)
-          echo "beta version: $BETA_VERSION"
-          node scripts/release/prepare-beta-version.mjs --version "$BETA_VERSION"
+        run: node scripts/release/prepare-beta-version.mjs --version "${{ needs.plan.outputs.version }}"
 
       - name: Build and smoke binary
         run: node scripts/release/build-binary.mjs --target ${{ matrix.target }}
@@ -106,12 +109,7 @@ jobs:
           path: dist
 
       - name: Apply automatic beta version
-        env:
-          GITHUB_RUN_NUMBER: ${{ github.run_number }}
-          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
-        run: |
-          BETA_VERSION=$(node scripts/release/prepare-beta-version.mjs --print)
-          node scripts/release/prepare-beta-version.mjs --version "$BETA_VERSION"
+        run: node scripts/release/prepare-beta-version.mjs --version "${{ needs.plan.outputs.version }}"
 
       - name: Pack release artifacts
         run: node scripts/release/build-artifacts.mjs
