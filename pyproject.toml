@@ -23,10 +23,14 @@ dev = [
 ]
 
 [project.scripts]
-sift = "sift.cli:app"
+sift = "sift.cli.main:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+# sift-guide 技能随包分发(pip / PyInstaller 二进制 / npm 三种形态同一个来源)
+"sift.guide" = ["SKILL.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

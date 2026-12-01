@@ -1,0 +1,53 @@
+{
+  "name": "context-sift",
+  "version": "2.6.0",
+  "description": "Evaluator and compliance auditor for agent skills - npm distribution (prebuilt binary, no Python required)",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/guixu-labs/sift.git"
+  },
+  "homepage": "https://github.com/guixu-labs/sift#readme",
+  "bugs": {
+    "url": "https://github.com/guixu-labs/sift/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "bin": {
+    "sift": "./bin/sift.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "LICENSE",
+    "NOTICE.md"
+  ],
+  "scripts": {
+    "test": "node --test tests/npm/*.test.mjs",
+    "release:binary": "node scripts/release/build-binary.mjs",
+    "release:prepare": "node scripts/release/build-artifacts.mjs",
+    "release:verify": "node scripts/release/check-tarballs.mjs && node scripts/release/smoke-install.mjs"
+  },
+  "keywords": [
+    "sift",
+    "skill",
+    "agent",
+    "evaluation",
+    "audit",
+    "compliance",
+    "claude-code",
+    "opencode",
+    "llm"
+  ],
+  "optionalDependencies": {
+    "sift-bin-linux-x64": "2.6.0",
+    "sift-bin-linux-arm64": "2.6.0",
+    "sift-bin-darwin-x64": "2.6.0",
+    "sift-bin-darwin-arm64": "2.6.0",
+    "sift-bin-win32-x64": "2.6.0"
+  }
+}
