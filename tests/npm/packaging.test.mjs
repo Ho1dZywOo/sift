@@ -141,7 +141,38 @@ test('check-tarballs fails when the full set is expected but a platform artifact
   }
 })
 
-test('check-tarballs rejects a platform package when the tar listing yields no finite size (bsdtar column order)', () => {
+// 桩 tar:拦截平台包(sift-bin-*)的 -tvzf,输出指定列序的 listing;主包与 -xOf 仍走真 tar。
+function stubTarForPlatform(dir, lines) {
+  const realTar = spawnSync('which', ['tar'], { encoding: 'utf8' }).stdout.trim() || 'tar'
+  const binDir = path.join(dir, 'bin')
+  fs.mkdirSync(binDir)
+  const stub = path.join(binDir, 'tar')
+  fs.writeFileSync(stub, [
+    '#!/usr/bin/env node',
+    "const { spawnSync } = require('node:child_process')",
+    'const args = process.argv.slice(2)',
+    "const delegate = () => { const r = spawnSync(process.env.REAL_TAR, args, { stdio: 'inherit' }); process.exit(r.status ?? 1) }",
+    "if (!args.includes('-tvzf') || !/sift-bin-/.test(args[args.length - 1])) delegate()",
+    ...lines.map((line) => `console.log(${JSON.stringify(line)})`),
+  ].join('\n'), { mode: 0o755 })
+  return { binDir, realTar }
+}
+
+function runCheckWithStub(dir, out, stubEnv) {
+  return spawnSync(process.execPath, [path.join(root, 'scripts/release/check-tarballs.mjs'), '--dir', out, '--targets', 'linux-x64'], {
+    cwd: root, encoding: 'utf8', env: { ...process.env, ...stubEnv },
+  })
+}
+
+// npm pack 在 mac 上(bsdtar)的实际列序:mode links uid gid size <Mon> day year path,owner 是数字 uid。
+const BSDTAR_NUMERIC = [
+  '-rw-r--r-- 0 0 0   11358 Oct 26  1985 package/LICENSE',
+  '-rw-r--r-- 0 0 0    1272 Oct 26  1985 package/NOTICE.md',
+  '-rw-r--r-- 0 0 0     842 Oct 26  1985 package/package.json',
+  '-rwxr-xr-x 0 0 0 6291456 Oct 26  1985 package/binary/sift',
+]
+
+test('check-tarballs reads the binary size by date anchor in bsdtar numeric-owner listing', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sift-pack-test-'))
   try {
     const binaries = path.join(dir, 'binaries')
@@ -149,28 +180,33 @@ test('check-tarballs rejects a platform package when the tar listing yields no f
     fakeBinaries(binaries)
     assert.equal(node('build-artifacts.mjs', ['--binaries', binaries, '--out', out, '--targets', 'linux-x64']).status, 0)
 
-    const realTar = spawnSync('which', ['tar'], { encoding: 'utf8' }).stdout.trim() || 'tar'
-    const binDir = path.join(dir, 'bin')
-    fs.mkdirSync(binDir)
-    // 桩 tar:对平台包的 -tvzf 输出 macOS bsdtar 列序(mode links owner group size …),主包与 -xOf 仍走真 tar
-    const stub = path.join(binDir, 'tar')
-    fs.writeFileSync(stub, [
-      '#!/usr/bin/env node',
-      "const { spawnSync } = require('node:child_process')",
-      'const args = process.argv.slice(2)',
-      "const delegate = () => { const r = spawnSync(process.env.REAL_TAR, args, { stdio: 'inherit' }); process.exit(r.status ?? 1) }",
-      "if (!args.includes('-tvzf') || !/sift-bin-/.test(args[args.length - 1])) delegate()",
-      "console.log('-rw-r--r--  0 owner   group   11358 Jan  1 12:00 package/LICENSE')",
-      "console.log('-rw-r--r--  0 owner   group    1272 Jan  1 12:00 package/NOTICE.md')",
-      "console.log('-rw-r--r--  0 owner   group     842 Jan  1 12:00 package/package.json')",
-      "console.log('-rwxr-xr-x  0 owner   group 6291456 Jan  1 12:00 package/binary/sift')",
-    ].join('\n'), { mode: 0o755 })
+    const { binDir, realTar } = stubTarForPlatform(dir, BSDTAR_NUMERIC)
+    const check = runCheckWithStub(dir, out, { PATH: `${binDir}:${process.env.PATH}`, REAL_TAR: realTar })
+    assert.equal(check.status, 0, `${check.stdout}\n${check.stderr}`)
+    assert.match(check.stdout, /binary 6\.0 MB/, 'a real 6MB binary must not be misread as 0 bytes')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
 
-    const check = spawnSync(process.execPath, [path.join(root, 'scripts/release/check-tarballs.mjs'), '--dir', out, '--targets', 'linux-x64'], {
-      cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${binDir}:${process.env.PATH}`, REAL_TAR: realTar },
-    })
+test('check-tarballs rejects a platform package when the tar listing yields no recognizable date column', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sift-pack-test-'))
+  try {
+    const binaries = path.join(dir, 'binaries')
+    const out = path.join(dir, 'out')
+    fakeBinaries(binaries)
+    assert.equal(node('build-artifacts.mjs', ['--binaries', binaries, '--out', out, '--targets', 'linux-x64']).status, 0)
+
+    const noDate = [
+      '-rw-r--r-- 0 0 11358 package/LICENSE',
+      '-rw-r--r-- 0 0  1272 package/NOTICE.md',
+      '-rw-r--r-- 0 0   842 package/package.json',
+      '-rwxr-xr-x 0 0 6291456 package/binary/sift',
+    ]
+    const { binDir, realTar } = stubTarForPlatform(dir, noDate)
+    const check = runCheckWithStub(dir, out, { PATH: `${binDir}:${process.env.PATH}`, REAL_TAR: realTar })
     assert.notEqual(check.status, 0, check.stdout)
-    assert.match(check.stderr, /not a real sift build/, 'a non-finite binary size must fail loudly, not silently pass')
+    assert.match(check.stderr, /not a real sift build/, 'an unparseable binary size must fail loudly, not silently pass')
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

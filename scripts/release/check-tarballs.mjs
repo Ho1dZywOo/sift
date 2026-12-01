@@ -46,8 +46,19 @@ function tar(file, args) {
   return result.stdout
 }
 
-// path → { mode, size }。tar -tv 的列序随实现而异:GNU tar 是 mode owner/group size date time path,
-// macOS bsdtar 是 mode links owner group size …,后者 parts[2] 落到 owner 上,size 解析成 NaN(调用方按非有限值判失败)。
+// path → { mode, size }。tar -tv 的列序随实现而异,size 不以固定列序取,而以日期列为锚:
+// GNU tar 的日期是 YYYY-MM-DD(mode owner/group size date time path),macOS bsdtar 的日期是月名
+// (mode links uid gid size <Mon> day year path),两者 size 都在日期列前一位(npm pack 在 mac 上的
+// owner 是数字 uid,若按固定第 3 列取会把 uid 当 size)。
+const DATE_COLUMN = /^\d{4}-\d{2}-\d{2}$/
+const MONTH_COLUMN = /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/
+function sizeColumn(parts) {
+  for (let index = 1; index < parts.length - 1; index++) {
+    if (DATE_COLUMN.test(parts[index]) || MONTH_COLUMN.test(parts[index])) return Number(parts[index - 1])
+  }
+  return NaN
+}
+
 function tarEntries(file) {
   const entries = new Map()
   for (const line of tar(file, ['-tvzf']).split('\n')) {
@@ -55,7 +66,7 @@ function tarEntries(file) {
     const parts = line.trim().split(/\s+/)
     const entryPath = parts.at(-1)
     if (entryPath.endsWith('/')) continue
-    entries.set(entryPath.replace(/^package\//, ''), { mode: parts[0], size: Number(parts[2]) })
+    entries.set(entryPath.replace(/^package\//, ''), { mode: parts[0], size: sizeColumn(parts) })
   }
   return entries
 }
@@ -131,7 +142,7 @@ for (const target of targets) {
   const { mode, size } = entries.get(binary) ?? { mode: undefined, size: 0 }
   const sizeDisplay = Number.isFinite(size) ? `${(size / 1048576).toFixed(1)} MB` : 'unparseable size'
   if (!mode || !/^.rwx/.test(mode)) note(`${name}: ${binary} must be executable in the tarball, mode is ${mode}`)
-  // NaN < 5MB 恒为 false(bsdtar 列序下 size 解析失败),会让「不是真构建」这道哨兵静默失效;非有限值一律按失败算。
+  // size 解析不出有限值(未知列序)与小于 5MB,一律按失败算——「不是真构建」这道哨兵不可绕过。
   if (!Number.isFinite(size) || size < 5_000_000) note(`${name}: ${binary} is only ${Number.isFinite(size) ? `${size} bytes` : 'an unparseable size'} — not a real sift build`)
   console.log(`[release-check] ${name}@${manifest.version}: ${actual.length} files, binary ${sizeDisplay}, mode ${mode}`)
 }
