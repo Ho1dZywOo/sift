@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { readVersions } from './version.mjs'
+import { pythonVersion, readVersions, versionsInSync } from './version.mjs'
 import { WHEEL_DIR, wheelName, wheelProblems } from './wheel.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -33,7 +33,7 @@ const outDir = path.resolve(root, readArg('--out') ?? 'release-artifacts')
 const checkPython = readArg('--python') ?? process.env.SIFT_BUILD_PYTHON ?? 'python3'
 
 const versions = readVersions(root)
-if (versions.package !== versions.python || versions.package !== versions.pyproject) {
+if (!versionsInSync(versions)) {
   console.error(`[build-artifacts] version out of sync: package.json=${versions.package} src/sift/__init__.py=${versions.python} pyproject.toml=${versions.pyproject}`)
   process.exit(1)
 }
@@ -41,8 +41,8 @@ const version = versions.package
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 
 // wheel 必须是当前版本、且带全包数据——先于打包核对,别等 smoke-install 在全新安装里才发现
-const wheel = path.join(root, WHEEL_DIR, wheelName(version))
-const wheelIssues = wheelProblems(wheel, { root, version, python: checkPython })
+const wheel = path.join(root, WHEEL_DIR, wheelName(pythonVersion(version)))
+const wheelIssues = wheelProblems(wheel, { root, version: pythonVersion(version), python: checkPython })
 if (wheelIssues.length > 0) {
   for (const issue of wheelIssues) console.error(`[build-artifacts] ${issue} (run: node scripts/release/wheel.mjs)`)
   process.exit(1)

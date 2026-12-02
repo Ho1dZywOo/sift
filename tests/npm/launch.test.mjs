@@ -190,7 +190,7 @@ test('bin/sift.mjs exits 1 with a plain message when the package has no wheel', 
       env: { ...process.env, HOME: dir, SIFT_GUIDE: 'off' },
     })
     assert.equal(result.status, 1)
-    assert.match(result.stderr, /sift: sift wheel is missing from this package/)
+    assert.match(result.stderr, /sift: the sift wheel is missing from this package/)
     assert.equal(result.stdout, '')
   })
 })

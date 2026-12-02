@@ -10,6 +10,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { wheelName } from '../../scripts/release/wheel.mjs'
+import { pythonVersion } from '../../scripts/release/version.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
@@ -66,17 +67,17 @@ function copyRoot(dir) {
 test('build-wheel produces a wheel that carries every module and every package data file', offline, () => {
   const build = node('wheel.mjs', ['--out', wheelDir, '--python', python])
   assert.equal(build.status, 0, `${build.stdout}\n${build.stderr}`)
-  const wheel = path.join(wheelDir, wheelName(pkg.version))
+  const wheel = path.join(wheelDir, wheelName(pythonVersion(pkg.version)))
   assert.ok(fs.existsSync(wheel), `expected ${wheel}`)
   assert.match(build.stdout, /\d+ modules, 7 data files/, 'sift ships exactly 7 non-.py package data files')
   for (const leftover of ['build', 'src/sift.egg-info']) assert.equal(fs.existsSync(path.join(root, leftover)), false, `${leftover} must be cleaned after the in-tree build`)
 })
 
 test('wheel check fails when a data file is missing from the wheel', offline, () => {
-  const wheel = path.join(wheelDir, wheelName(pkg.version))
+  const wheel = path.join(wheelDir, wheelName(pythonVersion(pkg.version)))
   assert.ok(fs.existsSync(wheel), 'previous test must have built the wheel')
   const brokenDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sift-wheel-broken-'))
-  const broken = path.join(brokenDir, wheelName(pkg.version))
+  const broken = path.join(brokenDir, wheelName(pythonVersion(pkg.version)))
   // 复制 zip,故意丢掉 defaults.yaml——这正是 2.7.0 之前 pyproject.toml 的状态(只有 SKILL.md 被声明)
   const result = spawnSync(python, ['-c', [
     'import sys, zipfile',
@@ -99,17 +100,19 @@ test('wheel check fails when a data file is missing from the wheel', offline, ()
 test('build-artifacts + check-tarballs: two platform-independent main packages', offline, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sift-pack-test-'))
   try {
+    // 在一份带 wheel 的临时仓根里跑:真实仓根没有 python/(wheel 是构建产物,不入库)
+    const runIn = copyRoot(path.join(dir, 'root'))
     const out = path.join(dir, 'out')
-    const build = node('build-artifacts.mjs', ['--out', out])
+    const build = runIn('build-artifacts.mjs', ['--out', out])
     assert.equal(build.status, 0, `${build.stdout}\n${build.stderr}`)
     assert.deepEqual(fs.readdirSync(out).sort(), ['cannbot-sift', 'context-sift'].map((name) => `${name}-${pkg.version}.tgz`).sort())
 
-    const check = node('check-tarballs.mjs', ['--dir', out])
+    const check = runIn('check-tarballs.mjs', ['--dir', out])
     assert.equal(check.status, 0, `${check.stdout}\n${check.stderr}`)
 
     // 主包结构:启动器 + wheel,别无他物(README 由 npm 无条件带入)
     const main = path.join(out, `context-sift-${pkg.version}.tgz`)
-    const expectedFiles = ['LICENSE', 'NOTICE.md', 'README.md', 'bin/sift.mjs', 'lib/launch.mjs', 'lib/python.mjs', `python/${wheelName(pkg.version)}`, 'package.json']
+    const expectedFiles = ['LICENSE', 'NOTICE.md', 'README.md', 'bin/sift.mjs', 'lib/launch.mjs', 'lib/python.mjs', `python/${wheelName(pythonVersion(pkg.version))}`, 'package.json']
     assert.deepEqual(tarList(main), expectedFiles.sort())
     const manifest = JSON.parse(tarRead(main, 'package.json'))
     assert.equal(manifest.name, 'context-sift')
@@ -119,7 +122,7 @@ test('build-artifacts + check-tarballs: two platform-independent main packages',
     // cannbot-sift:bin / lib / wheel 与 context-sift 逐字节相同,只有 package.json 的包名 / 描述 / 关键词不同,
     // 且脚本里不出现 context-sift
     const cannbot = path.join(out, `cannbot-sift-${pkg.version}.tgz`)
-    for (const entry of ['bin/sift.mjs', 'lib/launch.mjs', 'lib/python.mjs', `python/${wheelName(pkg.version)}`]) {
+    for (const entry of ['bin/sift.mjs', 'lib/launch.mjs', 'lib/python.mjs', `python/${wheelName(pythonVersion(pkg.version))}`]) {
       assert.equal(tarBytes(cannbot, entry).equals(tarBytes(main, entry)), true, `${entry} must be byte-identical across brands`)
     }
     for (const entry of ['bin/sift.mjs', 'lib/launch.mjs', 'lib/python.mjs']) {
@@ -137,15 +140,16 @@ test('build-artifacts + check-tarballs: two platform-independent main packages',
 test('check-tarballs rejects a tarball with an extra file, a dependency declaration, or a missing wheel', offline, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sift-pack-test-'))
   try {
+    const runIn = copyRoot(path.join(dir, 'root'))
     const out = path.join(dir, 'out')
-    assert.equal(node('build-artifacts.mjs', ['--out', out]).status, 0)
+    assert.equal(runIn('build-artifacts.mjs', ['--out', out]).status, 0)
 
     const cases = [
       ['extra file', (pkgDir) => fs.writeFileSync(path.join(pkgDir, 'lib', 'extra.mjs'), ''), /unexpected file in tarball: lib\/extra\.mjs/],
       ['npm dependency', (pkgDir) => patchManifest(pkgDir, (manifest) => ({ ...manifest, dependencies: { typer: '*' } })), /dependencies must be absent/],
       ['install script', (pkgDir) => patchManifest(pkgDir, (manifest) => ({ ...manifest, scripts: { postinstall: 'pip install -e .' } })), /install-time script postinstall is not allowed/],
-      ['missing wheel', (pkgDir) => fs.rmSync(path.join(pkgDir, 'python', wheelName(pkg.version))), /missing python\//],
-      ['broken wheel', (pkgDir) => fs.writeFileSync(path.join(pkgDir, 'python', wheelName(pkg.version)), 'not a zip'), /wheel: cannot read/],
+      ['missing wheel', (pkgDir) => fs.rmSync(path.join(pkgDir, 'python', wheelName(pythonVersion(pkg.version)))), /missing python\//],
+      ['broken wheel', (pkgDir) => fs.writeFileSync(path.join(pkgDir, 'python', wheelName(pythonVersion(pkg.version))), 'not a zip'), /wheel: cannot read/],
     ]
     const isolated = path.join(dir, 'isolated')
     for (const [label, mutate, expected] of cases) {
@@ -155,7 +159,7 @@ test('check-tarballs rejects a tarball with an extra file, a dependency declarat
       const tampered = repack(path.join(out, `context-sift-${pkg.version}.tgz`), mutate)
       fs.renameSync(tampered, path.join(isolated, `context-sift-${pkg.version}.tgz`))
       fs.copyFileSync(path.join(out, `cannbot-sift-${pkg.version}.tgz`), path.join(isolated, `cannbot-sift-${pkg.version}.tgz`))
-      const check = node('check-tarballs.mjs', ['--dir', isolated])
+      const check = runIn('check-tarballs.mjs', ['--dir', isolated])
       assert.notEqual(check.status, 0, `${label}: must fail`)
       assert.match(`${check.stdout}\n${check.stderr}`, expected)
     }
@@ -194,9 +198,12 @@ test('applyVersion rewrites all three version files so beta builds produce a mat
     ].join('; ')], { encoding: 'utf8' })
     assert.equal(apply.status, 0, apply.stderr)
     const versions = JSON.parse(apply.stdout)
-    assert.deepEqual(new Set(Object.values(versions)), new Set(['2.7.1-beta.20260101.1.1']))
+    assert.equal(versions.package, '2.7.1-beta.20260101.1.1')
+    assert.equal(versions.python, '2.7.1-beta.20260101.1.1')
+    // pyproject.toml 用 PEP 440 写法:npm 的 beta 版本号直接写进去 setuptools 会拒绝构建
+    assert.equal(versions.pyproject, '2.7.1b20260101.post1.dev1')
     const pyproject = fs.readFileSync(path.join(dir, 'root', 'pyproject.toml'), 'utf8')
-    assert.match(pyproject, /^version = "2\.7\.1-beta\.20260101\.1\.1"$/m)
+    assert.match(pyproject, /^version = "2\.7\.1b20260101\.post1\.dev1"$/m)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

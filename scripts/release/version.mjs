@@ -3,6 +3,8 @@
 //   - src/sift/__init__.py          `sift --version` 的输出
 //   - pyproject.toml [project]      wheel 的元数据与文件名(python/sift-<v>-py3-none-any.whl)
 // 三者必须一致——preflight 在 latest 发布前对账;beta 自动版本改写三者(wheel 在改写之后才构建)。
+// 注意 pyproject.toml 里写的是 Python 侧的版本号(见 pythonVersion):npm 的 beta 版本号不是合法的
+// PEP 440 版本号,setuptools 会拒绝构建;对账用 versionsInSync,不要直接比字符串。
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -25,6 +27,21 @@ export function readVersions(root) {
   }
 }
 
+// npm 的预发布版本号(2.7.0-beta.20261202.123.1)不是合法的 Python 版本号:PEP 440 的预发布段之后
+// 不允许再出现多个数字段。写进 pyproject.toml 时换成等价的 PEP 440 写法 2.7.0b20261202.post123.dev1
+// (run 递增、attempt 递增,先后关系保持);正式版号两边相同。wheel 的文件名用的是这一侧的版本号。
+export function pythonVersion(version) {
+  const parsed = parseVersion(version)
+  if (!parsed || !parsed.prerelease) return version
+  const match = /^beta\.(\d+)\.(\d+)\.(\d+)$/.exec(parsed.prerelease)
+  if (!match) throw new Error(`cannot express npm version ${version} as a PEP 440 version`)
+  return `${parsed.core.join('.')}b${match[1]}.post${match[2]}.dev${match[3]}`
+}
+
+export function versionsInSync(versions) {
+  return versions.package === versions.python && pythonVersion(versions.package) === versions.pyproject
+}
+
 export function readPackageVersion(root) {
   return JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version
 }
@@ -36,12 +53,13 @@ export function applyVersion(root, version) {
   pkg.version = version
   fs.writeFileSync(packagePath, `${JSON.stringify(pkg, null, 2)}\n`)
 
-  for (const [relative, pattern, label] of [
-    ['src/sift/__init__.py', INIT_PATTERN, '__version__'],
-    ['pyproject.toml', PYPROJECT_PATTERN, '[project] version'],
+  for (const target of [
+    ['src/sift/__init__.py', INIT_PATTERN, '__version__', version],
+    ['pyproject.toml', PYPROJECT_PATTERN, '[project] version', pythonVersion(version)],
   ]) {
+    const [relative, pattern, label, value] = target
     const current = read(root, relative, pattern, label)
-    const updated = current.source.replace(pattern, (line) => line.replace(current.value, version))
+    const updated = current.source.replace(pattern, (line) => line.replace(current.value, value))
     if (updated === current.source) throw new Error(`could not update version in ${relative}`)
     fs.writeFileSync(path.join(root, relative), updated)
   }

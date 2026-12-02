@@ -11,12 +11,14 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MAIN_PACKAGES } from './packages.mjs'
-import { readPackageVersion } from './version.mjs'
+import { pythonVersion, readPackageVersion } from './version.mjs'
 import { WHEEL_DIR, wheelName, wheelProblems } from './wheel.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const SOURCE_PKG = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 const version = readPackageVersion(root)
+// wheel 的文件名与 dist-info 目录用 Python 侧的版本号
+const pyVersion = pythonVersion(version)
 
 function readArg(name) {
   const index = process.argv.indexOf(name)
@@ -27,7 +29,7 @@ const artifactDir = path.resolve(root, readArg('--dir') ?? 'release-artifacts')
 const checkPython = readArg('--python') ?? process.env.SIFT_BUILD_PYTHON ?? 'python3'
 
 // README.md:npm 无条件打入(files 白名单管不住),内容是面向用户的仓内 README
-const MAIN_FILES = ['package.json', 'README.md', 'bin/sift.mjs', 'lib/launch.mjs', 'lib/python.mjs', `${WHEEL_DIR}/${wheelName(version)}`, 'LICENSE', 'NOTICE.md']
+const MAIN_FILES = ['package.json', 'README.md', 'bin/sift.mjs', 'lib/launch.mjs', 'lib/python.mjs', `${WHEEL_DIR}/${wheelName(pyVersion)}`, 'LICENSE', 'NOTICE.md']
 
 function artifactPath(name) {
   const file = path.join(artifactDir, `${name}-${version}.tgz`)
@@ -111,10 +113,10 @@ try {
     }
 
     // 包内 wheel:与仓内源码逐项对账(模块 + 包数据),版本与文件名一致
-    const wheelEntry = `${WHEEL_DIR}/${wheelName(version)}`
+    const wheelEntry = `${WHEEL_DIR}/${wheelName(pyVersion)}`
     if (actual.includes(wheelEntry)) {
       const wheel = extractEntry(file, wheelEntry, path.join(scratch, name))
-      for (const problem of wheelProblems(wheel, { root, version, python: checkPython })) note(`${name}: wheel: ${problem}`)
+      for (const problem of wheelProblems(wheel, { root, version: pyVersion, python: checkPython })) note(`${name}: wheel: ${problem}`)
     }
     console.log(`[release-check] ${name}@${manifest.version}: ${actual.length} files`)
   }

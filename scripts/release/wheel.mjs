@@ -14,6 +14,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MIN_PYTHON, meetsMinimum, probePython } from '../../lib/python.mjs'
+import { pythonVersion } from './version.mjs'
 
 export const WHEEL_DIR = 'python'
 
@@ -116,7 +117,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     process.exit(0)
   }
   const python = readArg('--python') ?? process.env.SIFT_BUILD_PYTHON ?? 'python3'
-  const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version
+  const version = pythonVersion(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version)
   try {
     const wheel = buildWheel({ root, outDir: readArg('--out') ? path.resolve(root, readArg('--out')) : undefined, python })
     const problems = wheelProblems(wheel, { root, version, python })

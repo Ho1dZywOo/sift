@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { ALL_PACKAGES } from './packages.mjs'
 import { fetchDistTags } from './registry.mjs'
 import { fail, readArg } from './util.mjs'
-import { applyVersion, parseVersion, readVersions } from './version.mjs'
+import { applyVersion, parseVersion, readVersions, versionsInSync } from './version.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 
@@ -62,7 +62,7 @@ async function nextBetaVersion(packageVersion) {
 }
 
 const versions = readVersions(root)
-if (versions.package !== versions.python || versions.package !== versions.pyproject) {
+if (!versionsInSync(versions)) {
   fail(`source versions out of sync: package.json=${versions.package} src/sift/__init__.py=${versions.python} pyproject.toml=${versions.pyproject}`)
 }
 

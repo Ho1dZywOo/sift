@@ -75,8 +75,15 @@ test('probePython reports the version of a real interpreter and rejects non-inte
   assert.equal(probePython(spawnSync, 'node'), null, 'a non-Python program cannot answer the probe')
 })
 
-test('wheelPath and environmentPaths derive everything from the version', () => {
-  assert.equal(wheelPath('/pkg', '2.7.0'), path.join('/pkg', 'python', 'sift-2.7.0-py3-none-any.whl'))
+test('wheelPath finds the single wheel in python/ regardless of its version string; environmentPaths derives from the version', async () => {
+  await withTemp(async (dir) => {
+    assert.equal(wheelPath(dir), null, 'no python/ directory')
+    fs.mkdirSync(path.join(dir, 'python'))
+    fs.writeFileSync(path.join(dir, 'python', 'sift-2.7.0b20261202.post12.dev1-py3-none-any.whl'), '')
+    assert.equal(wheelPath(dir), path.join(dir, 'python', 'sift-2.7.0b20261202.post12.dev1-py3-none-any.whl'), 'beta wheels carry the PEP 440 version')
+    fs.writeFileSync(path.join(dir, 'python', 'sift-2.7.1-py3-none-any.whl'), '')
+    assert.equal(wheelPath(dir), null, 'two wheels is a broken package')
+  })
   const paths = environmentPaths('/home/u/.cache/sift', '2.7.0')
   assert.equal(paths.dir, path.join('/home/u/.cache/sift', 'venv', '2.7.0'))
   assert.equal(paths.lock, `${paths.dir}.lock`)
