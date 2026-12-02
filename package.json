@@ -48,6 +48,6 @@
     "sift-bin-linux-arm64": "2.7.0",
     "sift-bin-darwin-x64": "2.7.0",
     "sift-bin-darwin-arm64": "2.7.0",
-    "sift-bin-win32-x64": "2.7.0"
+    "sift-bin-windows-x64": "2.7.0"
   }
 }

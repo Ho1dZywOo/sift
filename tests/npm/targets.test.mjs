@@ -22,8 +22,11 @@ test('exactly five release targets with unique names', () => {
   for (const target of TARGETS) {
     assert.ok(target.runner, `${target.name} needs a runner label`)
     assert.equal(target.binary, target.os === 'win32' ? 'sift.exe' : 'sift', `${target.name} binary name`)
-    assert.equal(platformPackage(target), `${PLATFORM_PACKAGE_PREFIX}-${target.name}`)
+    // 包名默认 = 前缀 + 目标名;win32-x64 是唯一例外,名字必须锁死:registry 对 sift-bin-win32-x64 触发包名垃圾检测
+    const expected = target.os === 'win32' ? 'sift-bin-windows-x64' : `${PLATFORM_PACKAGE_PREFIX}-${target.name}`
+    assert.equal(platformPackage(target), expected)
   }
+  assert.equal(new Set(TARGETS.map(platformPackage)).size, TARGETS.length, 'platform package names must be unique')
 })
 
 test('targetFor maps (os, arch) and rejects unknown pairs', () => {

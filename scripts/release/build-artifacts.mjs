@@ -6,7 +6,7 @@
 //   context-sift-<v>.tgz        主包:bin/sift.mjs + lib(无任何安装脚本),optionalDependencies 锁 5 个平台包
 //   cannbot-sift-<v>.tgz        cannbot 品牌的主包:与 context-sift 的文件完全相同,只有 package.json
 //                                里的包名 / 描述 / 关键词不同
-//   sift-bin-<target>-<v>.tgz   平台包 × 5:一个预编译二进制 + 许可证文件,带 os / cpu 约束
+//   <平台包名>-<v>.tgz         平台包 × 5(包名见 lib/targets.mjs 的 platformPackage):一个预编译二进制 + 许可证文件,带 os / cpu 约束
 //
 // --targets 只在 PR CI(仅宿主平台可打)时收窄;发布流水线不传 = 5 平台全量,缺一即失败。
 

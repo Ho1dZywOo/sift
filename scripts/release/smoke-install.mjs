@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { targetFor } from '../../lib/targets.mjs'
+import { platformPackage, targetFor } from '../../lib/targets.mjs'
 import { assertInstalled, launcherPath, makeSandbox, npmInstall } from './install-check.mjs'
 import { MAIN_PACKAGES } from './packages.mjs'
 import { readPackageVersion } from './version.mjs'
@@ -25,7 +25,7 @@ if (!hostTarget) {
   process.exit(2)
 }
 
-const platformTgz = path.join(artifactDir, `sift-bin-${hostTarget.name}-${version}.tgz`)
+const platformTgz = path.join(artifactDir, `${platformPackage(hostTarget)}-${version}.tgz`)
 if (!fs.existsSync(platformTgz)) {
   console.error(`[release-smoke] missing host platform artifact: ${platformTgz}`)
   process.exit(1)
