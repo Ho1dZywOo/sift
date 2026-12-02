@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { assertInstalled, makeSandbox, npmInstall, provisionedEnvironment } from './install-check.mjs'
+import { LAUNCHER_SPAWN, assertInstalled, makeSandbox, npmInstall, provisionedEnvironment } from './install-check.mjs'
 import { MAIN_PACKAGES } from './packages.mjs'
 import { readPackageVersion } from './version.mjs'
 
@@ -46,14 +46,14 @@ for (const name of MAIN_PACKAGES) {
     fs.mkdirSync(project)
     npmInstall(local, [path.join(artifactDir, `${name}-${version}.tgz`)], { global: false, prefix: project })
     const localLauncher = path.join(project, 'node_modules', '.bin', process.platform === 'win32' ? 'sift.cmd' : 'sift')
-    const run = (args, extraEnv = {}) => spawnSync(localLauncher, args, { cwd: project, env: { ...local.env, ...extraEnv }, encoding: 'utf8', timeout: 900_000 })
+    const run = (args, extraEnv = {}) => spawnSync(localLauncher, args, { cwd: project, env: { ...local.env, ...extraEnv }, encoding: 'utf8', timeout: 900_000, ...LAUNCHER_SPAWN })
     const skillFile = path.join(local.home, '.claude', 'skills', 'sift-guide', 'SKILL.md')
     const stamp = path.join(local.home, '.cache', 'sift', 'guide-installed')
 
     // 首次运行:装好 + 落标记
     const first = run(['--version'])
-    if (first.status !== 0 || first.stdout.trim() !== `sift ${version}`) {
-      throw new Error(`${name} (local): node_modules/.bin/sift --version → exit ${first.status}, ${JSON.stringify(first.stdout.trim())}\n${(first.stderr ?? '').slice(-1500)}`)
+    if (first.status !== 0 || (first.stdout ?? '').trim() !== `sift ${version}`) {
+      throw new Error(`${name} (local): node_modules/.bin/sift --version → exit ${first.status}, ${JSON.stringify((first.stdout ?? '').trim())}\n${(first.stderr ?? '').slice(-1500)}`)
     }
     if (!fs.existsSync(skillFile) || !fs.existsSync(stamp)) {
       throw new Error(`${name} (local): first run did not install sift-guide / stamp (${skillFile})`)
@@ -77,8 +77,8 @@ for (const name of MAIN_PACKAGES) {
     fs.mkdirSync(project)
     npmInstall(off, [path.join(artifactDir, `context-sift-${version}.tgz`)], { global: false, prefix: project })
     const launcher = path.join(project, 'node_modules', '.bin', process.platform === 'win32' ? 'sift.cmd' : 'sift')
-    const result = spawnSync(launcher, ['--version'], { cwd: project, env: off.env, encoding: 'utf8', timeout: 900_000 })
-    if (result.status !== 0 || result.stdout.trim() !== `sift ${version}`) throw new Error(`SIFT_GUIDE=off: sift --version → exit ${result.status}\n${(result.stderr ?? '').slice(-1500)}`)
+    const result = spawnSync(launcher, ['--version'], { cwd: project, env: off.env, encoding: 'utf8', timeout: 900_000, ...LAUNCHER_SPAWN })
+    if (result.status !== 0 || (result.stdout ?? '').trim() !== `sift ${version}`) throw new Error(`SIFT_GUIDE=off: sift --version → exit ${result.status}\n${(result.stderr ?? '').slice(-1500)}`)
     for (const unwanted of [path.join(off.home, '.claude'), path.join(off.home, '.config'), path.join(off.home, '.cache', 'sift', 'guide-installed')]) {
       if (fs.existsSync(unwanted)) throw new Error(`SIFT_GUIDE=off: ${unwanted} was created`)
     }

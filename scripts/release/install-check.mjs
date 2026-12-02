@@ -46,6 +46,10 @@ export function launcherPath(prefix) {
   return process.platform === 'win32' ? path.join(prefix, 'sift.cmd') : path.join(prefix, 'bin', 'sift')
 }
 
+// Windows 上全局安装出来的 sift 是 .cmd 垫片,Node 不带 shell 直接 spawn 会 EINVAL:要经 shell 跑。
+// 参数都是不含空格的固定值(--version / audit / --help),没有引号问题。
+export const LAUNCHER_SPAWN = process.platform === 'win32' ? { shell: true } : {}
+
 // 首次运行准备好的 Python 环境(sandbox 的 HOME 下):状态文件 + 装进去的 sift 的包数据
 export function provisionedEnvironment(sandbox, version) {
   const dir = path.join(sandbox.home, '.cache', 'sift', 'venv', version)
@@ -57,7 +61,7 @@ export function provisionedEnvironment(sandbox, version) {
 export function assertInstalled({ sandbox, prefix = sandbox.prefix, version, label }) {
   const launcher = launcherPath(prefix)
   const run = (args, extraEnv = {}) =>
-    spawnSync(launcher, args, { cwd: sandbox.temp, env: { ...sandbox.env, ...extraEnv }, encoding: 'utf8', timeout: FIRST_RUN_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 })
+    spawnSync(launcher, args, { cwd: sandbox.temp, env: { ...sandbox.env, ...extraEnv }, encoding: 'utf8', timeout: FIRST_RUN_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, ...LAUNCHER_SPAWN })
   const problems = []
 
   if (!fs.existsSync(launcher)) throw new Error(`${label}: launcher not linked at ${launcher}`)
@@ -65,7 +69,7 @@ export function assertInstalled({ sandbox, prefix = sandbox.prefix, version, lab
   // 1. 首次运行:自动准备好 Python 环境,命令可用,版本来自装进去的 __version__。
   //    只看 stdout:首次运行的准备提示与 sift-guide 提示按设计只写 stderr(stdout 可能被 insight 逐行解析,必须保持干净)
   const first = run(['--version'])
-  const versionText = first.stdout.trim()
+  const versionText = (first.stdout ?? '').trim()
   if (first.status !== 0 || versionText !== `sift ${version}`) {
     throw new Error(`${label}: first run: sift --version → exit ${first.status}, stdout ${JSON.stringify(versionText)}\n${(first.stderr ?? '').slice(-1500)}`)
   }
@@ -104,7 +108,7 @@ export function assertInstalled({ sandbox, prefix = sandbox.prefix, version, lab
   const statePath = path.join(dir, STATE_FILE)
   const before = fs.existsSync(statePath) ? fs.statSync(statePath).mtimeMs : null
   const second = run(['--version'])
-  if (second.status !== 0 || second.stdout.trim() !== `sift ${version}`) problems.push(`second run: sift --version → exit ${second.status}, ${JSON.stringify(second.stdout.trim())}`)
+  if (second.status !== 0 || (second.stdout ?? '').trim() !== `sift ${version}`) problems.push(`second run: sift --version → exit ${second.status}, ${JSON.stringify((second.stdout ?? '').trim())}`)
   if (/first run/.test(second.stderr ?? '')) problems.push('second run repeated the Python setup')
   if (before !== null && fs.statSync(statePath).mtimeMs !== before) problems.push('second run re-provisioned the Python environment')
 
