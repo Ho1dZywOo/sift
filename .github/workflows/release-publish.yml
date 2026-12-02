@@ -184,11 +184,10 @@ jobs:
       - name: Verify downloaded checksums
         run: sha256sum -c release-artifacts/SHA256SUMS
 
-      - name: Checkout source for the beta tag
-        if: inputs.dist_tag == 'beta'
+      - name: Checkout source
         uses: actions/checkout@v4
         with:
-          ref: ${{ needs.preflight.outputs.source_sha }}
+          ref: ${{ inputs.dist_tag == 'beta' && needs.preflight.outputs.source_sha || inputs.release_tag }}
           fetch-depth: 0
 
       - name: Push beta tag

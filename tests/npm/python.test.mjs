@@ -17,6 +17,7 @@ import {
   meetsMinimum,
   probePython,
   provision,
+  resolveRuntime,
   runSpec,
   wheelPath,
   withLock,
@@ -187,6 +188,37 @@ test('isReady requires the right version and the files that the state points at'
     assert.deepEqual(runSpec(envDir, {}), { command: state.script, args: [], extraEnv: {} })
     fs.rmSync(path.join(dir, 'site', 'sift'), { recursive: true })
     assert.equal(isReady(envDir, '2.7.0'), false, 'the installed sift is gone → provision again')
+  })
+})
+
+test('resolveRuntime returns the ready run spec without probing for Python', async () => {
+  await withTemp(async (dir) => {
+    const pkg = path.join(dir, 'pkg')
+    fs.mkdirSync(path.join(pkg, 'python'), { recursive: true })
+    fs.writeFileSync(path.join(pkg, 'python', 'sift-2.7.0-py3-none-any.whl'), '')
+    const cache = path.join(dir, 'cache')
+    const envDir = path.join(cache, 'sift', 'venv', '2.7.0')
+    fs.mkdirSync(path.join(envDir, 'bin'), { recursive: true })
+    fs.writeFileSync(path.join(envDir, 'bin', 'sift'), '')
+    fs.writeFileSync(path.join(envDir, 'bin', 'python'), '')
+    const purelib = path.join(dir, 'site')
+    fs.mkdirSync(path.join(purelib, 'sift'), { recursive: true })
+    fs.writeFileSync(path.join(purelib, 'sift', '__init__.py'), '')
+    const state = { version: '2.7.0', mode: 'venv', python: path.join(envDir, 'bin', 'python'), script: path.join(envDir, 'bin', 'sift'), purelib }
+    fs.writeFileSync(path.join(envDir, 'sift-npm.json'), JSON.stringify(state))
+
+    // 已就绪时不走探测:run 被调用即证明在找解释器(一个健康的 sift 不该因 PATH 上没有 Python 而被拒)
+    const run = () => { throw new Error('a ready environment must not probe for Python') }
+    const spec = resolveRuntime({ packageDir: pkg, version: '2.7.0', env: { HOME: path.join(dir, 'home'), XDG_CACHE_HOME: cache }, platform: 'linux', run })
+    assert.deepEqual(spec, { command: path.join(envDir, 'bin', 'sift'), args: [], extraEnv: {} })
+  })
+})
+
+test('isStale treats a lock dir that vanished mid-check as stale', async () => {
+  await withTemp(async (dir) => {
+    const lock = path.join(dir, 'gone.lock')
+    // 锁目录不存在(readFileSync 与 statSync 都 ENOENT):视为锁已消失,返回 stale 让等待方回去重抢,而不是把 ENOENT 抛给调用方
+    assert.equal(isStale(lock), true)
   })
 })
 

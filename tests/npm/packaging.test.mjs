@@ -60,7 +60,7 @@ function copyRoot(dir) {
   }
   for (const entry of ['bin', 'lib', 'scripts']) fs.cpSync(path.join(root, entry), path.join(dir, entry), { recursive: true })
   fs.mkdirSync(path.join(dir, 'python'), { recursive: true })
-  for (const file of fs.readdirSync(wheelDir)) fs.copyFileSync(path.join(wheelDir, file), path.join(dir, 'python', file))
+  if (wheelDir) for (const file of fs.readdirSync(wheelDir)) fs.copyFileSync(path.join(wheelDir, file), path.join(dir, 'python', file))
   return (script, args) => spawnSync(process.execPath, [path.join(dir, 'scripts/release', script), ...args], { cwd: dir, encoding: 'utf8', timeout: 600_000, maxBuffer: 64 * 1024 * 1024 })
 }
 

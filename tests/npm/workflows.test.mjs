@@ -31,6 +31,16 @@ test('publish ships exactly the two main packages, as tarballs built in the pack
   assert.doesNotMatch(step, /\*\.tgz/, 'no glob: every published file is named')
 })
 
+test('publish job checks out source in both dist-tag modes so verify-registry can run', () => {
+  const job = publish.slice(publish.indexOf('  publish:\n'))
+  const checkout = job.slice(job.indexOf('- name: Checkout source'), job.indexOf('- name: Push beta tag'))
+  assert.equal(checkout.includes('if: inputs.dist_tag'), false, 'checkout must not be gated to beta: latest also needs source for verify-registry.mjs')
+  assert.equal(checkout.includes('needs.preflight.outputs.source_sha'), true, 'beta must check out the exact source SHA')
+  assert.equal(checkout.includes('inputs.release_tag'), true, 'latest must check out the release tag')
+  // 读回验证跑的是仓内脚本,没有 checkout 就会 Cannot find module——latest 路径必须可达
+  assert.match(job, /node scripts\/release\/verify-registry\.mjs --tag/)
+})
+
 test('every job that packs artifacts builds the wheel first, after the beta version rewrite', () => {
   for (const [name, text, job] of [
     ['release-dry-run.yml', dryRun, '  pack:\n'],
