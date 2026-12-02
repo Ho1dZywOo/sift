@@ -12,6 +12,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { npmInvocation } from './util.mjs'
 
 const PKG_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const STAGING = path.join(PKG_DIR, '.cannbot-pack', 'pkg')
@@ -30,7 +31,8 @@ if (pkg.name !== SOURCE_BRAND) {
   process.exit(1)
 }
 
-const dryRun = spawnSync('npm', ['pack', '--dry-run', '--json'], { cwd: PKG_DIR, encoding: 'utf8', timeout: 120_000 })
+const npm = npmInvocation()
+const dryRun = spawnSync(npm.command, [...npm.args, 'pack', '--dry-run', '--json'], { cwd: PKG_DIR, encoding: 'utf8', timeout: 120_000, shell: npm.shell })
 if (dryRun.status !== 0) throw new Error(`npm pack --dry-run failed:\n${dryRun.stderr}`)
 const parsed = JSON.parse(dryRun.stdout)
 const entry = Array.isArray(parsed) ? parsed[0] : parsed[Object.keys(parsed)[0]]
@@ -64,7 +66,7 @@ const variant = {
 fs.writeFileSync(path.join(STAGING, 'package.json'), `${JSON.stringify(variant, null, 2)}\n`)
 
 fs.mkdirSync(outDir, { recursive: true })
-const result = spawnSync('npm', ['pack', '--json', '--pack-destination', outDir], { cwd: STAGING, encoding: 'utf8', timeout: 180_000 })
+const result = spawnSync(npm.command, [...npm.args, 'pack', '--json', '--pack-destination', outDir], { cwd: STAGING, encoding: 'utf8', timeout: 180_000, shell: npm.shell })
 if (result.error) throw result.error
 if (result.status !== 0) throw new Error(`staging npm pack failed:\n${result.stderr}`)
 const packed = JSON.parse(result.stdout)

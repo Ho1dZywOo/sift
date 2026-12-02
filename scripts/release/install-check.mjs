@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { STATE_FILE } from '../../lib/python.mjs'
 import { REGISTRY } from './registry.mjs'
-import { SMOKE_COLUMNS, auditHelpProblem } from './util.mjs'
+import { SMOKE_COLUMNS, auditHelpProblem, npmInvocation } from './util.mjs'
 
 export const SKILL_NAME = 'sift-guide'
 // 首次运行包含「建环境 + 装依赖」,要访问 PyPI,给足时间
@@ -35,7 +35,8 @@ export function makeSandbox(label) {
 
 export function npmInstall(sandbox, specs, { global, prefix = sandbox.prefix, preferOnline = false } = {}) {
   const args = ['install', ...(global ? ['--global'] : []), '--prefix', prefix, ...specs, '--no-audit', '--no-fund', '--no-package-lock', preferOnline ? '--prefer-online' : '--prefer-offline']
-  const result = spawnSync('npm', args, { cwd: sandbox.temp, env: sandbox.env, encoding: 'utf8', timeout: 600_000, maxBuffer: 64 * 1024 * 1024 })
+  const npm = npmInvocation()
+  const result = spawnSync(npm.command, [...npm.args, ...args], { cwd: sandbox.temp, env: sandbox.env, encoding: 'utf8', timeout: 600_000, maxBuffer: 64 * 1024 * 1024, shell: npm.shell })
   if (result.error) throw result.error
   if (result.status !== 0) throw new Error(`npm ${args.join(' ')} failed with exit ${result.status}\n${[result.stdout, result.stderr].filter(Boolean).join('\n').trim()}`)
   return result

@@ -1,6 +1,16 @@
 // 发布脚本公共件:子进程调用。所有脚本统一经这里跑外部命令——失败即抛,带上完整输出。
 
 import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+
+// 在哪都要能调到 npm:Windows 上 npm 是 .cmd 垫片,Node 18.20+/20.12+ 起不带 shell 直接 spawn 会报 EINVAL。
+// 优先用 node 直接跑 npm 的 cli.js(路径取自 npm_execpath,或 node 安装目录旁的 npm),都没有再退到 shell。
+export function npmInvocation() {
+  if (process.platform !== 'win32') return { command: 'npm', args: [] }
+  const cli = [process.env.npm_execpath, path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js')].find((file) => file && fs.existsSync(file))
+  return cli ? { command: process.execPath, args: [cli] } : { command: 'npm.cmd', args: [], shell: true }
+}
 
 export function run(command, args, { cwd, env, timeout = 300_000, maxBuffer = 64 * 1024 * 1024, stdio } = {}) {
   const result = spawnSync(command, args, {

@@ -15,6 +15,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { pythonVersion, readVersions, versionsInSync } from './version.mjs'
 import { WHEEL_DIR, wheelName, wheelProblems } from './wheel.mjs'
+import { npmInvocation } from './util.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const STAGING_ROOT = path.join(root, '.npm-dist')
@@ -49,8 +50,9 @@ if (wheelIssues.length > 0) {
 }
 
 function pack(cwd, destination) {
-  const result = spawnSync('npm', ['pack', '--json', '--pack-destination', destination], {
-    cwd, encoding: 'utf8', timeout: 300_000, maxBuffer: 64 * 1024 * 1024,
+  const npm = npmInvocation()
+  const result = spawnSync(npm.command, [...npm.args, 'pack', '--json', '--pack-destination', destination], {
+    cwd, encoding: 'utf8', timeout: 300_000, maxBuffer: 64 * 1024 * 1024, shell: npm.shell,
   })
   if (result.error) throw result.error
   if (result.status !== 0) throw new Error(`npm pack failed in ${cwd}:\n${result.stderr}`)
