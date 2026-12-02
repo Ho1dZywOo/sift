@@ -56,8 +56,7 @@ jobs:
       - name: Test
         run: pytest -q
 
-  # npm 分发层:启动器 / Python 环境准备 / 打包链路的单元测试(含真 wheel 的构建与对账),
-  # 再把 wheel → build-artifacts → check-tarballs → smoke-install 走一遍(真实全局安装 + 首次运行建环境)。
+  # npm 分发层:启动器 / Python 环境准备 / 打包链路的单元测试(含真 wheel 的构建与对账)。
   # 发布演练见 release-dry-run.yml;发布见 release-publish.yml。
   npm:
     runs-on: ubuntu-24.04
@@ -75,6 +74,27 @@ jobs:
 
       - name: Unit tests (launcher, python environment, packaging)
         run: npm test
+
+  # 真实安装冒烟在三种桌面系统各跑一遍:wheel → 2 个 tgz → 结构校验 → 临时 HOME 里 npm i -g,
+  # 首次运行要真的把 Python 环境建起来。找解释器、建环境的路径在 macOS / Windows 上与 Linux 不同
+  # (python vs py -3、bin/ vs Scripts/、sift vs sift.exe),只能靠真跑覆盖。产物与平台无关,不传给别的 job。
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
       - name: Build wheel, pack and verify
         run: |

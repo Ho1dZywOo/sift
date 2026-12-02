@@ -102,8 +102,8 @@ try {
       if (manifest[field] !== undefined) note(`${name}: ${field} must be absent (the launcher installs Python dependencies itself)`)
     }
     if (manifest.os !== undefined || manifest.cpu !== undefined) note(`${name}: os/cpu constraints must be absent (the package is platform-independent)`)
-    // bin 入口在 tarball 里必须带可执行位(装上去 npm 才会链接成命令)
-    if (!/^.r.x/.test(entries.get('bin/sift.mjs')?.mode ?? '')) note(`${name}: bin/sift.mjs must be executable in the tarball, mode is ${entries.get('bin/sift.mjs')?.mode}`)
+    // bin 入口在 tarball 里必须带可执行位(装上去 npm 才会链接成命令)。Windows 的 tar 不保留 POSIX 权限位,不查
+    if (process.platform !== 'win32' && !/^.r.x/.test(entries.get('bin/sift.mjs')?.mode ?? '')) note(`${name}: bin/sift.mjs must be executable in the tarball, mode is ${entries.get('bin/sift.mjs')?.mode}`)
 
     // 品牌边界:bin / lib 里的脚本不写死任一品牌的包名——cannbot 包内不得出现 context-sift,
     // 主包内不得出现 cannbot-sift。README / LICENSE / NOTICE 是同时面向两个品牌的文档,不检查。
