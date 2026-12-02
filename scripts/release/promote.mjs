@@ -2,7 +2,7 @@
 //
 //   node scripts/release/promote.mjs --version X.Y.Z --confirm X.Y.Z
 //
-// 只动两个主包:平台包由主包的 optionalDependencies 按精确版本引用,不经 dist-tag 解析。
+// 只动两个主包。
 
 import { capture, readArg } from './util.mjs'
 import { MAIN_PACKAGES } from './packages.mjs'

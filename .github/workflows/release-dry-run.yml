@@ -1,8 +1,7 @@
 name: Release Dry Run
 
-# 发布面的全链路演练:5 平台各打一个二进制并冒烟 → 组装 7 个 tgz → 结构校验 → 真实安装冒烟。
-# 不发布、不打 tag。PR 触及发布面时自动跑,也可手动触发。
-# 发布本身见 release-publish.yml。
+# 发布面的全链路演练:打 wheel → 组装 2 个 tgz → 结构校验 → 真实安装冒烟(含首次运行建 Python 环境)。
+# 不发布、不打 tag。PR 触及发布面时自动跑,也可手动触发。发布本身见 release-publish.yml。
 
 on:
   workflow_dispatch:
@@ -14,13 +13,9 @@ on:
       - "bin/**"
       - "lib/**"
       - "package.json"
-      - "scripts/release/**"
-      - "src/sift/__init__.py"
-      - "src/sift/guide/**"
-      - "src/sift/parent_watch.py"
-      - "run.py"
       - "pyproject.toml"
-      - "requirements.lock"
+      - "src/sift/**"
+      - "scripts/release/**"
       - "tests/npm/**"
 
 permissions:
@@ -31,12 +26,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 构建矩阵从 lib/targets.mjs 出(与启动器查的是同一张表),不在这里手抄一份;
-  # beta 版本也在 plan 里只算一次,经 output 下传,build-binaries / pack 不再各自 `--print` 推导。
+  # beta 版本只在 plan 里算一次,经 output 下传,pack 不再各自 `--print` 推导。
   plan:
     runs-on: ubuntu-24.04
     outputs:
-      matrix: ${{ steps.matrix.outputs.matrix }}
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
@@ -52,16 +45,9 @@ jobs:
           GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
         run: echo "version=$(node scripts/release/prepare-beta-version.mjs --print)" >> "$GITHUB_OUTPUT"
 
-      - name: Build matrix from the target table
-        id: matrix
-        run: echo "matrix=$(node lib/targets.mjs --matrix)" >> "$GITHUB_OUTPUT"
-
-  build-binaries:
+  pack:
     needs: plan
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -77,39 +63,9 @@ jobs:
       - name: Apply automatic beta version
         run: node scripts/release/prepare-beta-version.mjs --version "${{ needs.plan.outputs.version }}"
 
-      - name: Build and smoke binary
-        run: node scripts/release/build-binary.mjs --target ${{ matrix.target }}
-
-      - name: Upload binary
-        uses: actions/upload-artifact@v4
-        with:
-          name: sift-bin-${{ matrix.target }}
-          path: dist/
-          if-no-files-found: error
-          retention-days: 7
-
-  pack:
-    needs:
-      - plan
-      - build-binaries
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Download binaries
-        uses: actions/download-artifact@v4
-        with:
-          pattern: sift-bin-*
-          merge-multiple: true
-          path: dist
-
-      - name: Apply automatic beta version
-        run: node scripts/release/prepare-beta-version.mjs --version "${{ needs.plan.outputs.version }}"
+      # wheel 的版本号来自 pyproject.toml,必须在改写版本之后构建
+      - name: Build wheel
+        run: node scripts/release/wheel.mjs
 
       - name: Pack release artifacts
         run: node scripts/release/build-artifacts.mjs
@@ -117,7 +73,8 @@ jobs:
       - name: Verify release artifacts
         run: node scripts/release/check-tarballs.mjs
 
-      - name: Smoke install (host = linux-x64)
+      # 全新安装后首次运行:建独立 Python 环境、装依赖、装 sift-guide——和用户机器上完全一样
+      - name: Smoke install
         run: node scripts/release/smoke-install.mjs
 
       - name: Generate checksums

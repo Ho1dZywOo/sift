@@ -36,8 +36,7 @@ export function readArg(name) {
 // 不可控,所以固定。
 export const SMOKE_COLUMNS = '120'
 
-// 「audit --help 可达且带 --transcript」——insight 直接调用的入口。smoke-binary(裸二进制)与
-// install-check(经 npm 启动器)共用,断言只写这一处。通过返回 null,否则返回一行原因。
+// 「audit --help 可达且带 --transcript」——insight 直接调用的入口,install-check 在这里断言。通过返回 null,否则返回一行原因。
 // 原因里带去 ANSI、压缩留白后的实际输出:rich 的 Traceback 面板留白极多,不压缩的话异常行会被截掉。
 export function auditHelpProblem(result) {
   const text = `${result.stdout}${result.stderr}`.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')

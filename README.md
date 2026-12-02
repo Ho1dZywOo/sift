@@ -24,7 +24,7 @@
 
 ## 安装
 
-### npm 安装（推荐，无需 Python）
+### npm 安装（推荐）
 
 ```bash
 npm i -g context-sift      # 或 cannbot-sift(cannbot 品牌的同一个包)
@@ -33,7 +33,8 @@ sift --version
 
 装完即可用,不需要再做任何事：
 
-- **无需 Python**：包里是预编译的二进制(linux-x64 / linux-arm64 / macOS x64 / arm64 / Windows x64),`npm` 只下载当前平台那一份。
+- **需要机器上有 Python 3.10+**。`sift` 是 Python 程序,npm 包里带的是它的 wheel;第一次运行 `sift` 时自动在 `~/.cache/sift/venv/<版本>/` 建一个独立的 Python 环境,把 sift 和它的依赖装进去(一次性,约半分钟,需要能访问 PyPI 或你配置的 pip 镜像)。不碰系统 Python,不需要 `pip`,没有安装脚本。
+  首次运行时想指定用哪个解释器:`SIFT_PYTHON=/path/to/python3`。删掉 `~/.cache/sift/venv/` 即可让它重建。
 - **sift-guide 自动装好**：第一次运行 `sift` 时把 sift-guide skill 装进 Claude Code (`~/.claude/skills/`) 和 opencode (`~/.config/opencode/skills/`),只装一次。不想要：`SIFT_GUIDE=off`;想重装：`sift guide install`。
 - **给 insight 用**：context-insight / cannbot-insight 的审计按命令名 `sift` 调用,装完直接审计。
 
@@ -67,7 +68,7 @@ pip install -e .
 sift guide install
 ```
 
-前置条件：npm 安装需 Node.js 18+;源码安装需 Python 3.10+。Claude Code CLI >= 2.1.0(仅动态评测需要)。
+前置条件：npm 安装需 Node.js 18+ 与 Python 3.10+;源码安装需 Python 3.10+。Claude Code CLI >= 2.1.0(仅动态评测需要)。
 
 ---
 
@@ -422,7 +423,7 @@ Exit code（各命令语义不同）：
 
 ```bash
 pytest tests/ -v     # Python 主体
-npm test             # npm 分发层:启动器 / 目标表 / 打包链路(需 Node.js 18+,无需 npm install)
+npm test             # npm 分发层:启动器 / Python 环境准备 / 打包链路(需 Node.js 18+ 与 Python 3.10+,无需 npm install;构建 wheel 要联网,离线时 SIFT_TEST_OFFLINE=1)
 ```
 
 CI 从 `requirements.lock` 安装依赖（全量锁死，不再每次 run 重解析——上游 breaking 不炸流水线）。**依赖变动后刷新锁**再提交：
@@ -447,23 +448,19 @@ git config core.hooksPath scripts/hooks
 
 ## 发布
 
-sift 有两条分发线，共用同一份构建：
-
-- **npm**（推荐给用户）：`context-sift` / `cannbot-sift` 两个主包 + 5 个平台包 `sift-bin-<os>-<arch>`（主包按精确版本引用其一，只下载当前平台）。
-- **GitHub Release**：正式版同时附 5 个平台的裸二进制（`sift-linux-x64` 等）。
+npm 是唯一的分发渠道：`context-sift` / `cannbot-sift` 两个包，与平台无关（包里是 Node 启动器 + sift 的 wheel，Python 环境在用户机器上首次运行时准备）。不再出预编译二进制，也不另附 GitHub Release 附件。
 
 | 工作流 | 触发 | 做什么 |
 |---|---|---|
-| Release Dry Run | PR 触及发布面 / 手动 | 5 平台各打一个二进制并冒烟 → 组装 7 个 tgz → 结构校验 → 真实安装冒烟，不发布 |
+| Release Dry Run | PR 触及发布面 / 手动 | 打 wheel → 组装 2 个 tgz → 结构校验 → 真实安装冒烟，不发布 |
 | Release Publish | 手动 `dist_tag = beta` | 构建精确的 `main`，版本自动生成为 `X.Y.Z-beta.<yyyyMMdd>.<run>.<attempt>`，打 tag 并发布到 `beta` |
-| Release Publish | 手动 `dist_tag = latest` | 检出 `release_tag` 发布到 `latest`，同时产出 GitHub Release |
+| Release Publish | 手动 `dist_tag = latest` | 检出 `release_tag` 发布到 `latest` |
 | Release Promote | 手动 | 把已发布到 `beta` 的版本提升为 `latest`（只改 dist-tag） |
 
 要点：
 
-- **版本三处一致**：`package.json`、`src/sift/__init__.py`、`pyproject.toml [project]`。`latest` 发布前 preflight 对账，不一致即失败。
-- **目标表单一来源**：`lib/targets.mjs` 同时喂启动器、构建矩阵与打包校验。
-- **包数据按清单逐个打进二进制**：sift 自带 7 个非 `.py` 数据文件（5 个报告模板、`defaults.yaml`、sift-guide 的 `SKILL.md`），漏掉时二进制能启动但 `report` / `audit` / `eval` 是坏的。`scripts/release/build-binary.mjs` 用 `--add-data` 按清单逐个打入，构建后再按同一份清单核对归档内容。不用 `--collect-data sift`：GitHub 的检出目录是 `.../sift/sift`，仓库根目录会遮住同名包，数据收集会被静默跳过。
-- **PyInstaller 不能交叉编译**：每个平台在对应架构的 runner 上打；linux 产物绑定构建机的 glibc，故用 `ubuntu-22.04` 作基线。
-- **本地演练**：`node scripts/release/build-binary.mjs`（宿主平台）→ `node scripts/release/build-artifacts.mjs --targets linux-x64` → `npm run release:verify`。
+- **版本三处一致**：`package.json`、`src/sift/__init__.py`、`pyproject.toml [project]`。`latest` 发布前 preflight 对账，不一致即失败；wheel 的文件名与元数据来自 `pyproject.toml`，所以 beta 改写版本之后才构建 wheel。
+- **包数据逐项对账**：sift 自带 7 个非 `.py` 数据文件（5 个报告模板、`defaults.yaml`、sift-guide 的 `SKILL.md`），`pyproject.toml` 的 `package-data` 必须逐项声明，否则 wheel 里没有它们——装出来的 sift 能启动，但 `report` / `audit` / `eval` 一跑才报错。`scripts/release/wheel.mjs` 构建后拿 `src/sift` 的源码清单逐个核对 wheel 内容（模块 + 包数据 + 入口脚本），`check-tarballs.mjs` 对包内 wheel 再核一遍。
+- **首次运行的真实链路必须过**：`smoke-install.mjs` 在临时 HOME 里真实地 `npm install -g`，第一次运行 `sift --version` 要建好环境、装好 sift-guide，第二次运行不得重复准备；`audit --help` 可达。Dry Run / Publish / CI 都跑它，所以 runner 要有 Python 3.10+ 并能访问 PyPI。
+- **本地演练**：`node scripts/release/wheel.mjs`（可加 `--python <解释器>`）→ `node scripts/release/build-artifacts.mjs` → `npm run release:verify`。本地 pip 走镜像时照常设 `PIP_INDEX_URL`。
 - **Promote/Publish 的 OIDC 前置**：npm ≥ 11.21（两条工作流已钉 11.21.3），且 context-sift / cannbot-sift 各要在 npmjs.com 的 trusted publisher 里**按工作流文件各自立一条配置**（environment 用 `npm-release`）：`release-promote.yml` 那条须显式勾选 **Allow npm dist-tag**（默认关闭，`npm publish` 不带 dist-tag 权限），`release-publish.yml` 那条须显式允许 `npm publish`（2026-09 之后新建的 trusted publisher 默认只允许 `npm stage publish`）。漏掉其一，Promote 首跑会在 `dist-tag add` 上 `ENEEDAUTH`/403。
