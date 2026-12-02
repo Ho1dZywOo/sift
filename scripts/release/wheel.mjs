@@ -58,7 +58,8 @@ export function wheelProblems(wheel, { root, version, run = spawnSync, python = 
 
   let entries
   try {
-    entries = zipList(wheel, null, { run, python }).split('\n').filter(Boolean)
+    // Windows 上 Python 文本模式的 stdout 把 \n 写成 \r\n,按行切时两种换行都要认
+    entries = zipList(wheel, null, { run, python }).split(/\r?\n/).filter(Boolean)
   } catch (error) {
     return [`cannot read the wheel (${error instanceof Error ? error.message.split('\n')[0] : String(error)})`]
   }
