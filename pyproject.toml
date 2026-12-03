@@ -7,6 +7,7 @@ name = "sift"
 version = "2.7.0"
 description = "Automated evaluation tool for Claude Code Skills"
 requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
 dependencies = [
     "typer>=0.9,<0.29",
     "rich>=13",
@@ -29,8 +30,11 @@ sift = "sift.cli.main:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-# sift-guide 技能随包分发(pip / PyInstaller 二进制 / npm 三种形态同一个来源)
+# 非 .py 的包数据必须逐项声明,否则 wheel 里没有它们——装出来的 sift 能启动,但 report / audit /
+# eval 在读模板或默认配置时才报错。pip / npm(随包发布的就是这个 wheel)两种形态同一份清单。
 "sift.guide" = ["SKILL.md"]
+"sift.config" = ["defaults.yaml"]
+"sift.reporting" = ["templates/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

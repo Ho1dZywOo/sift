@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { capture, fail, readArg } from './util.mjs'
 import { ALL_PACKAGES, MAIN_PACKAGES } from './packages.mjs'
 import { fetchDistTags } from './registry.mjs'
-import { compareVersions, parseVersion, readVersions } from './version.mjs'
+import { compareVersions, parseVersion, readVersions, versionsInSync } from './version.mjs'
 
 const USAGE = 'Usage: node scripts/release/preflight-publish.mjs --dist-tag beta|latest --mode dry-run|publish [--version X] [--tag vX.Y.Z --confirm X.Y.Z]'
 const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -42,7 +42,7 @@ const version = distTag === 'beta' ? preparedVersion : versions.package
 
 // ---- 版本三处一致 ----
 if (distTag === 'latest') {
-  if (versions.package !== versions.python || versions.package !== versions.pyproject) {
+  if (!versionsInSync(versions)) {
     fail(`version mismatch: package.json=${versions.package} src/sift/__init__.py=${versions.python} pyproject.toml=${versions.pyproject}`)
   }
   if (preparedVersion && preparedVersion !== versions.package) fail(`prepared version ${preparedVersion} does not match package version ${versions.package}`)

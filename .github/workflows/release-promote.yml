@@ -1,7 +1,6 @@
 name: Release Promote
 
 # 把已发布到 beta 的某个正式版本号提升为 latest(只改两个主包的 dist-tag,不重新发布)。
-# 平台包由主包的 optionalDependencies 按精确版本引用,不经 dist-tag 解析,无需提升。
 
 on:
   workflow_dispatch:

@@ -1,8 +1,8 @@
 """sift-guide 技能的安装:把随包发布的 SKILL.md 落到 agent 的 skills 目录。
 
-单一来源是 ``sift/guide/SKILL.md``(包数据)——pip 安装、PyInstaller 二进制、npm 包三种
-分发形态都带着它,也都经 ``sift guide install`` 落盘:install.sh 与 npm postinstall
-只是调用方,不各写一份拷贝逻辑。
+单一来源是 ``sift/guide/SKILL.md``(包数据)——pip 安装与 npm 包(npm 包里带的就是 pip 形态的
+wheel)两种分发形态都带着它,也都经 ``sift guide install`` 落盘:install.sh 与 npm 启动器的
+首次运行只是调用方,不各写一份拷贝逻辑。
 
 目标目录与 install.sh 历史行为保持一致,环境变量可覆盖:
 
@@ -49,7 +49,7 @@ def install(targets: Iterable[str] = TARGETS.keys()) -> list[tuple[str, Path]]:
     if not SKILL_SOURCE.is_file():
         raise FileNotFoundError(
             f"sift-guide 技能源文件缺失: {SKILL_SOURCE} —— 包数据未随本次安装分发;"
-            "pip 形态请重装(需带 sift/guide/SKILL.md),二进制形态请重新构建"
+            "pip 形态请重装(需带 sift/guide/SKILL.md);npm 形态删掉 ~/.cache/sift/venv 后重跑"
         )
     content = SKILL_SOURCE.read_text(encoding="utf-8")
 

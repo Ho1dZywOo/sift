@@ -52,7 +52,7 @@ echo "  sift $SE_VER installed (→ $LOCAL_BIN/sift)"
 echo ""
 echo "[2/3] Installing sift-guide..."
 
-# 拷贝逻辑不在脚本里再写一份:直接调 `sift guide install`(pip / 二进制 / npm 三种形态同一实现)
+# 拷贝逻辑不在脚本里再写一份:直接调 `sift guide install`(pip / npm 两种形态同一实现)
 "$LOCAL_BIN/sift" guide install
 
 # --- 3. Verify ---

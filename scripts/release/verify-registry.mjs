@@ -3,7 +3,8 @@
 //   node scripts/release/verify-registry.mjs --tag beta|latest --version X [--wait-seconds N] [--poll-seconds N]
 //
 // 先等两个主包的 dist-tag 指向目标版本(npm 发布后读延迟实测可达 5 分钟,预算给够——300 秒
-// 连坑过 insight 的 beta 与正式版两次),再各自从 registry 全新安装一次,断言同 install-check.mjs。
+// 连坑过 insight 的 beta 与正式版两次),再各自从 registry 全新安装一次(首次运行要真的把 Python 环境准备好),
+// 断言同 install-check.mjs。
 
 import { readArg } from './util.mjs'
 import { fetchDistTags, sleep } from './registry.mjs'

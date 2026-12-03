@@ -51,23 +51,23 @@ def test_stream_without_reconfigure_is_ignored(monkeypatch):
 
 
 def test_every_process_entry_goes_through_main():
-    """pip 的 console script 与 PyInstaller 的 run.py 都必须经 main():输出流编码只在那里设。"""
+    """pip 的 console script 与 npm 启动器都必须经 main():输出流编码只在那里设。"""
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert re.search(r'^sift = "sift\.cli\.main:main"$', pyproject, re.M)
 
-    run_py = (ROOT / "run.py").read_text(encoding="utf-8")
-    assert "from sift.cli.main import main" in run_py
-    assert run_py.rstrip().endswith("main()")
+    launcher = (ROOT / "lib" / "python.mjs").read_text(encoding="utf-8")
+    assert "from sift.cli.main import main; main()" in launcher
 
 
 def test_entry_point_prints_chinese_help_through_a_non_utf8_stdout():
-    """子进程里把 stdout 逼成 cp1252(Windows 管道的条件),经 run.py 入口打中文帮助必须成功且是 UTF-8。
+    """子进程里把 stdout 逼成 cp1252(Windows 管道的条件),经 main() 入口打中文帮助必须成功且是 UTF-8。
 
+    入口取 npm 启动器 --target 退路用的那条语句(与 console script 调的是同一个 main())。
     CI 上(GITHUB_ACTIONS)typer 会强制终端模式输出带 ANSI 转义,断言前去掉。
     """
     env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONPATH": str(ROOT / "src"), "COLUMNS": "120"}
     result = subprocess.run(
-        [sys.executable, str(ROOT / "run.py"), "audit", "--help"],
+        [sys.executable, "-c", "from sift.cli.main import main; main()", "audit", "--help"],
         env=env,
         capture_output=True,
         timeout=120,
