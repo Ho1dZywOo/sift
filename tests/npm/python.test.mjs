@@ -103,9 +103,13 @@ function fakeInstallRun(log, { venvFails = false, pipFails = false, configIndexU
       fs.writeFileSync(path.join(envDirOf(args), 'bin', 'python'), '')
       return { status: 0, stdout: '', stderr: '' }
     }
-    // 下载源探测(pip config get global.index-url):默认没配;给了 configIndexUrl 当作用户写进了 pip.conf
+    // 下载源探测:config list 能列出 [install] 段的 index-url(config get global.index-url 只认 [global],会漏);
+    // 给了 configIndexUrl 表示用户把它写进 pip.conf 的 [install] 段——list 看得见,get global.index-url 查不到。
+    if (args.includes('config') && args.at(-1) === 'list') {
+      return configIndexUrl ? { status: 0, stdout: `install.index-url='${configIndexUrl}'\n`, stderr: '' } : { status: 0, stdout: '', stderr: '' }
+    }
     if (args.includes('config') && args.at(-1) === 'global.index-url') {
-      return configIndexUrl ? { status: 0, stdout: `${configIndexUrl}\n`, stderr: '' } : { status: 1, stdout: '', stderr: 'ERROR: No such key - global.index-url' }
+      return { status: 1, stdout: '', stderr: 'ERROR: No such key - global.index-url' }
     }
     if (args.includes('pip')) {
       // pipFails 可以是「看这一次的下载源决定装不装得上」的函数
@@ -237,6 +241,36 @@ test('a download that fails on every source is not retried again through pip --t
   })
 })
 
+test('a pip install killed by the outer timeout counts as a download failure and stops the launcher', async () => {
+  await withTemp(async (dir) => {
+    const envDir = path.join(dir, 'venv', '2.7.0')
+    const log = []
+    const run = (command, args, options = {}) => {
+      log.push([command, ...args].join(' '))
+      if (args.includes('venv')) {
+        fs.mkdirSync(path.join(envDirOf(args), 'bin'), { recursive: true })
+        fs.writeFileSync(path.join(envDirOf(args), 'bin', 'python'), '')
+        return { status: 0, stdout: '', stderr: '' }
+      }
+      if (args.includes('config')) return { status: 0, stdout: '', stderr: '' }
+      if (args.includes('pip')) {
+        // 外层 timeout 到点:spawnSync 留下 error.code=ETIMEDOUT,message 形如「spawnSync python3 ETIMEDOUT」,
+        // 小写后是 etimedout,不含带空格的 timed out。
+        const error = new Error('spawnSync python3 ETIMEDOUT')
+        error.code = 'ETIMEDOUT'
+        return { error }
+      }
+      throw new Error(`unexpected call: ${command} ${args.join(' ')}`)
+    }
+    assert.throws(
+      () => provision({ python: { command: 'python3', args: [], major: 3, minor: 12 }, wheel: '/pkg/w.whl', version: '2.7.0', envDir, env: {}, run, warn: () => {} }),
+      (error) => error instanceof PythonError && /Both PyPI and the Tsinghua PyPI mirror were tried/.test(error.message),
+    )
+    assert.equal(pipCalls(log).length, 2, 'the spawn-level timeout is a download failure: the mirror is tried, then the launcher stops')
+    assert.ok(log.every((line) => !line.includes('--target')), 'a spawn-level timeout must not send the launcher on to pip --target')
+  })
+})
+
 test('the mirror retry is skipped when the user turned it off or chose a download source of their own', async () => {
   await withTemp(async (dir) => {
     for (const env of [{ SIFT_PIP_FALLBACK: 'off' }, { PIP_INDEX_URL: 'https://mirrors.example.com/simple' }]) {
@@ -270,8 +304,8 @@ test('a pip failure that is not network-related still falls back to pip --target
         fs.writeFileSync(path.join(envDirOf(args), 'bin', 'python'), '')
         return { status: 0, stdout: '', stderr: '' }
       }
-      if (args.includes('config') && args.at(-1) === 'global.index-url') {
-        return { status: 1, stdout: '', stderr: 'ERROR: No such key - global.index-url' }
+      if (args.includes('config') && args.at(-1) === 'list') {
+        return { status: 0, stdout: '', stderr: '' }
       }
       if (args.includes('pip')) {
         // venv 里 ensurepip 的旧 pip 解析不了依赖(resolver 报错,与网络无关);--target 用基础解释器更新的 pip 装上
@@ -292,11 +326,12 @@ test('a pip failure that is not network-related still falls back to pip --target
   })
 })
 
-test('an index-url configured in pip.conf suppresses the mirror retry', async () => {
+test('an index-url in pip.conf suppresses the mirror retry, including one in the [install] section', async () => {
   await withTemp(async (dir) => {
     const envDir = path.join(dir, 'venv', '2.7.0')
     const log = []
     const pipAttempts = []
+    // configIndexUrl 落在 [install] 段:`pip config list` 能看到 install.index-url,`pip config get global.index-url` 查不到。
     const base = fakeInstallRun(log, { pipFails: true, configIndexUrl: 'https://user.example.com/simple' })
     const run = (command, args, options) => {
       if (args.includes('install')) pipAttempts.push(options)
