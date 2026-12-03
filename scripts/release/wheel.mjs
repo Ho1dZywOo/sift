@@ -77,6 +77,15 @@ export function wheelProblems(wheel, { root, version, run = spawnSync, python = 
   } catch (error) {
     problems.push(`cannot read entry_points.txt from the wheel (${error instanceof Error ? error.message.split('\n')[0] : String(error)})`)
   }
+  try {
+    const metadata = zipList(wheel, `sift-${version}.dist-info/METADATA`, { run, python })
+    // License-File 只说明正文随包,下游(PyPI / 包管理器)读的是 License / License-Expression 字段
+    if (!/^(License|License-Expression): Apache-2\.0$/m.test(metadata)) {
+      problems.push('wheel METADATA must declare Apache-2.0 via License or License-Expression')
+    }
+  } catch (error) {
+    problems.push(`cannot read METADATA from the wheel (${error instanceof Error ? error.message.split('\n')[0] : String(error)})`)
+  }
   return problems
 }
 

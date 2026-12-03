@@ -73,6 +73,19 @@ test('build-wheel produces a wheel that carries every module and every package d
   for (const leftover of ['build', 'src/sift.egg-info']) assert.equal(fs.existsSync(path.join(root, leftover)), false, `${leftover} must be cleaned after the in-tree build`)
 })
 
+test('wheel METADATA declares the Apache-2.0 license', offline, () => {
+  const wheel = path.join(wheelDir, wheelName(pythonVersion(pkg.version)))
+  assert.ok(fs.existsSync(wheel), 'previous test must have built the wheel')
+  const read = spawnSync(python, ['-c', [
+    'import sys, zipfile',
+    'z = zipfile.ZipFile(sys.argv[1])',
+    'name = [n for n in z.namelist() if n.endswith(".dist-info/METADATA")][0]',
+    'print(z.read(name).decode("utf-8"))',
+  ].join('\n'), wheel], { encoding: 'utf8' })
+  assert.equal(read.status, 0, read.stderr)
+  assert.match(read.stdout, /^License: Apache-2\.0$/m, 'wheel METADATA must carry the Apache-2.0 license field')
+})
+
 test('wheel check fails when a data file is missing from the wheel', offline, () => {
   const wheel = path.join(wheelDir, wheelName(pythonVersion(pkg.version)))
   assert.ok(fs.existsSync(wheel), 'previous test must have built the wheel')

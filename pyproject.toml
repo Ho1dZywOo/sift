@@ -7,6 +7,7 @@ name = "sift"
 version = "2.7.0"
 description = "Automated evaluation tool for Claude Code Skills"
 requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
 dependencies = [
     "typer>=0.9,<0.29",
     "rich>=13",
