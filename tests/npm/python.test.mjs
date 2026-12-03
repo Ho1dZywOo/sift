@@ -94,7 +94,7 @@ test('wheelPath finds the single wheel in python/ regardless of its version stri
 const envDirOf = (args) => args[args.indexOf('venv') + 1]
 
 function fakeInstallRun(log, { venvFails = false, pipFails = false } = {}) {
-  return (command, args) => {
+  return (command, args, options = {}) => {
     log.push([command, ...args].join(' '))
     const fail = (message) => ({ status: 1, stdout: '', stderr: message })
     if (args.includes('venv')) {
@@ -104,8 +104,9 @@ function fakeInstallRun(log, { venvFails = false, pipFails = false } = {}) {
       return { status: 0, stdout: '', stderr: '' }
     }
     if (args.includes('pip')) {
-      if (pipFails) return fail('Read timed out.')
-      const sitePackages = args.includes('--target') ? args.at(-2) : path.join(command, '..', '..', 'lib', 'python3.12', 'site-packages')
+      // pipFails 可以是「看这一次的下载源决定装不装得上」的函数
+      if (typeof pipFails === 'function' ? pipFails(options.env) : pipFails) return fail('Read timed out.')
+      const sitePackages = args.includes('--target') ? args[args.indexOf('--target') + 1] : path.join(command, '..', '..', 'lib', 'python3.12', 'site-packages')
       fs.mkdirSync(path.join(sitePackages, 'sift'), { recursive: true })
       fs.writeFileSync(path.join(sitePackages, 'sift', '__init__.py'), '')
       if (!args.includes('--target')) fs.writeFileSync(path.join(command, '..', 'sift'), '')
@@ -164,10 +165,92 @@ test('provision reports every attempted mode and leaves no half-built environmen
     const run = fakeInstallRun([], { venvFails: true, pipFails: true })
     assert.throws(
       () => provision({ python: { command: 'python3', args: [], major: 3, minor: 12 }, wheel: '/pkg/w.whl', version: '2.7.0', envDir, env: {}, run, warn: () => {} }),
-      (error) => error instanceof PythonError && /Tried:\n  venv: .*ensurepip is not available\n  target: .*Read timed out\./s.test(error.message) && /run sift again/.test(error.message),
+      (error) =>
+        error instanceof PythonError &&
+        /Tried:\n  venv: .*ensurepip is not available\n  target: .*Read timed out\..*Tsinghua PyPI mirror.*Read timed out\./s.test(error.message) &&
+        /run sift again.*Both PyPI and the Tsinghua PyPI mirror were tried/.test(error.message),
     )
     assert.equal(fs.existsSync(envDir), false, 'half-built environment must be removed so the next run starts clean')
     assert.equal(fs.existsSync(`${envDir}.lock`), false, 'lock must be released even on failure')
+  })
+})
+
+const pipCalls = (log) => log.filter((entry) => entry.includes('pip install'))
+const provisionOptions = (envDir, env, log, flags) => ({
+  python: { command: 'python3', args: [], major: 3, minor: 12 },
+  wheel: '/pkg/w.whl',
+  version: '2.7.0',
+  envDir,
+  env,
+  run: fakeInstallRun(log, flags),
+  warn: () => {},
+})
+
+test('pip is told to wait longer and retry more often than its defaults', async () => {
+  await withTemp(async (dir) => {
+    const log = []
+    provision(provisionOptions(path.join(dir, 'venv', '2.7.0'), {}, log))
+    assert.match(pipCalls(log)[0], / \/pkg\/w\.whl --timeout 30 --retries 8$/)
+  })
+})
+
+test('when PyPI cannot be reached, pip is retried against the Tsinghua mirror and the environment is ready afterwards', async () => {
+  await withTemp(async (dir) => {
+    const envDir = path.join(dir, 'venv', '2.7.0')
+    const log = []
+    const pipAttempts = []
+    const warnings = []
+    const base = fakeInstallRun(log, { pipFails: (pipEnv) => !pipEnv.PIP_INDEX_URL })
+    const run = (command, args, options) => {
+      if (args.includes('pip')) pipAttempts.push({ index: options.env.PIP_INDEX_URL, timeout: options.timeout })
+      return base(command, args, options)
+    }
+    const runtime = provision({ ...provisionOptions(envDir, {}, log), run, warn: (message) => warnings.push(message) })
+
+    assert.equal(isReady(envDir, '2.7.0'), true)
+    assert.equal(runtime.command, path.join(envDir, 'bin', 'sift'))
+    assert.equal(pipAttempts.length, 2, 'one attempt per download source')
+    assert.equal(pipAttempts[0].index, undefined, 'the first attempt uses whatever source the user already has')
+    assert.equal(pipAttempts[0].timeout, 3 * 60_000, 'a source that is not answering is not given the full time budget')
+    assert.equal(pipAttempts[1].index, 'https://pypi.tuna.tsinghua.edu.cn/simple')
+    assert.equal(pipAttempts[1].timeout, 15 * 60_000)
+    assert.ok(log.every((line) => !line.includes('--target')), 'a download problem must not send the launcher on to pip --target')
+    assert.equal(warnings.length, 2)
+    assert.match(warnings[1], /retrying with the Tsinghua PyPI mirror.*SIFT_PIP_FALLBACK=off/)
+  })
+})
+
+test('a download that fails on every source is not retried again through pip --target', async () => {
+  await withTemp(async (dir) => {
+    const envDir = path.join(dir, 'venv', '2.7.0')
+    const log = []
+    assert.throws(
+      () => provision(provisionOptions(envDir, {}, log, { pipFails: true })),
+      (error) => error instanceof PythonError && /^  venv: pip install failed[\s\S]*\n    pip install \(Tsinghua PyPI mirror\) failed/.test(error.message.split('Tried:\n')[1]) && !error.message.includes('target:'),
+    )
+    assert.equal(pipCalls(log).length, 2)
+    assert.equal(fs.existsSync(envDir), false)
+  })
+})
+
+test('the mirror retry is skipped when the user turned it off or chose a download source of their own', async () => {
+  await withTemp(async (dir) => {
+    for (const env of [{ SIFT_PIP_FALLBACK: 'off' }, { PIP_INDEX_URL: 'https://mirrors.example.com/simple' }]) {
+      const log = []
+      const pipAttempts = []
+      const base = fakeInstallRun(log, { pipFails: true })
+      const run = (command, args, options) => {
+        if (args.includes('pip')) pipAttempts.push(options)
+        return base(command, args, options)
+      }
+      assert.throws(
+        () => provision({ ...provisionOptions(path.join(dir, 'venv', '2.7.0'), env, log), run }),
+        (error) => error instanceof PythonError && /Both PyPI and the Tsinghua/.test(error.message) === false && /PIP_INDEX_URL/.test(error.message),
+        `${JSON.stringify(env)}: the failure message must point at PIP_INDEX_URL instead of claiming the mirror was tried`,
+      )
+      assert.equal(pipAttempts.length, 1, `${JSON.stringify(env)}: exactly one download source may be tried`)
+      assert.equal(pipAttempts[0].timeout, 15 * 60_000, 'without a second source the only attempt gets the full time budget')
+    }
   })
 })
 
