@@ -45,6 +45,22 @@ def _isolate_refine_cache_dir(monkeypatch, tmp_path):
     monkeypatch.setattr(refine_cache, "_cache_dir", lambda: tmp_path)
 
 
+@pytest.fixture(autouse=True)
+def _isolate_guide_home(monkeypatch, tmp_path):
+    """所有测试的 sift-guide 同步都指向 tmp_path,绝不写真实的 ``~/.claude`` / ``~/.config`` / ``~/.cache``。
+
+    ``sift`` 的进程入口每次启动都会同步 sift-guide 技能(``sift.guide.sync``)。测试只要直接或间接
+    运行到 ``sift.cli.main.main``,就会写这三处目录——home 与状态文件都改为指向 tmp_path。
+    起子进程的测试不经过本 fixture,需要自己给子进程一个临时 home。
+    """
+    from sift import guide
+
+    monkeypatch.delenv(guide.ENV_SWITCH, raising=False)
+    for env_var, _ in guide.TARGETS.values():
+        monkeypatch.delenv(env_var, raising=False)
+    monkeypatch.setattr(guide, "_home", lambda: tmp_path)
+
+
 @pytest.fixture
 def no_llm_retry_wait(monkeypatch) -> None:
     """仅由明确选择它的测试关闭重试退避，不影响并发计时测试。"""

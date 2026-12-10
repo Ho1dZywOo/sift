@@ -35,10 +35,12 @@ sift --version
 
 - **需要机器上有 Python 3.10+**。`sift` 是 Python 程序,npm 包里带的是它的 wheel;第一次运行 `sift` 时自动在 `~/.cache/sift/venv/<版本>/` 建一个独立的 Python 环境,把 sift 和它的依赖装进去(一次性,约半分钟,需要能访问 PyPI 或你配置的 pip 镜像)。不碰系统 Python,不需要 `pip`,没有安装脚本。
   首次运行时想指定用哪个解释器:`SIFT_PYTHON=/path/to/python3`。删掉 `~/.cache/sift/venv/` 即可让它重建。
-- **sift-guide 自动装好**：第一次运行 `sift` 时把 sift-guide skill 装进 Claude Code (`~/.claude/skills/`) 和 opencode (`~/.config/opencode/skills/`),只装一次。不想要：`SIFT_GUIDE=off`;想重装：`sift guide install`。
+- **sift-guide 自动同步**：`sift` 每次启动时核对 sift-guide skill，把它装进 Claude Code (`~/.claude/skills/`) 和 opencode (`~/.config/opencode/skills/`)；升级 sift 后，第一次运行 `sift` 就会更新到新版本。你自己改过的文件不会被覆盖，删掉后不会再装回。不想要：`SIFT_GUIDE=off`。
 - **给 insight 用**：context-insight / cannbot-insight 的审计按命令名 `sift` 调用,装完直接审计。
 
 `npx context-sift vet …` 也可以直接运行。两个包提供的命令同名(都是 `sift`),同一台机器装其中一个即可。
+
+升级：`npm i -g context-sift@latest`，然后照常运行 `sift`。Python 环境和 sift-guide 都会在第一次运行时跟上新版本，不需要额外操作。
 
 ### 源码安装
 
@@ -49,10 +51,9 @@ bash install.sh     # macOS / Linux
 # install.bat       # Windows
 ```
 
-这会完成三件事：
+这会完成两件事：
 1. 安装 sift CLI(系统 Python 受 PEP 668 限制时——Debian/Ubuntu/WSL2——自动建隔离 `.venv`,并把 `sift` 软链到 `~/.local/bin`)
-2. `sift guide install`:将 sift-guide skill 安装到 Claude Code (`~/.claude/skills/`) 和 opencode (`~/.config/opencode/skills/`)
-3. 验证环境
+2. 验证环境(运行 `sift` 时，sift-guide skill 自动同步到 Claude Code (`~/.claude/skills/`) 和 opencode (`~/.config/opencode/skills/`))
 
 ### 手动安装
 
@@ -64,8 +65,8 @@ pip install -e .
 # Debian/Ubuntu/WSL2(PEP 668)报 externally-managed 时,改用 venv:
 #   python3 -m venv .venv && .venv/bin/pip install -e . && ln -sf "$PWD/.venv/bin/sift" ~/.local/bin/sift
 
-# 安装 sift-guide(可选,让 Claude 自动选择评测命令;macOS / Linux / Windows 同一条命令)
-sift guide install
+# 运行一次 sift(例如 sift --version):sift-guide 自动同步到 Claude Code / opencode 的技能目录,
+# 让 agent 认识 sift、在需要时自动选择评测命令
 ```
 
 前置条件：npm 安装需 Node.js 18+ 与 Python 3.10+;源码安装需 Python 3.10+。Claude Code CLI >= 2.1.0(仅动态评测需要)。
@@ -291,17 +292,6 @@ sift report output/ --open
 
 读 `gate.json`（若存在）在标题旁渲染门禁徽章。
 
-### `guide` — 安装 sift-guide 技能
-
-把 sift-guide 的 SKILL.md 装进 agent 的 skills 目录，让 Claude Code / opencode 认识 sift、在需要时自动选择评测命令。
-
-```bash
-sift guide install                      # Claude Code + opencode 都装
-sift guide install --target opencode    # 只装 opencode
-```
-
-幂等，升级后重跑即刷新。目标目录可用 `CLAUDE_CODE_SKILLS_DIR` / `OPENCODE_SKILLS_DIR` 覆盖。npm 形态首次运行 `sift` 时会自动装一次（见「安装」）。
-
 ---
 
 ## 评测体系
@@ -461,6 +451,6 @@ npm 是唯一的分发渠道：`context-sift` / `cannbot-sift` 两个包，与�
 
 - **版本三处一致**：`package.json`、`src/sift/__init__.py`、`pyproject.toml [project]`。`latest` 发布前 preflight 对账，不一致即失败；wheel 的文件名与元数据来自 `pyproject.toml`，所以 beta 改写版本之后才构建 wheel。
 - **包数据逐项对账**：sift 自带 7 个非 `.py` 数据文件（5 个报告模板、`defaults.yaml`、sift-guide 的 `SKILL.md`），`pyproject.toml` 的 `package-data` 必须逐项声明，否则 wheel 里没有它们——装出来的 sift 能启动，但 `report` / `audit` / `eval` 一跑才报错。`scripts/release/wheel.mjs` 构建后拿 `src/sift` 的源码清单逐个核对 wheel 内容（模块 + 包数据 + 入口脚本），`check-tarballs.mjs` 对包内 wheel 再核一遍。
-- **首次运行的真实链路必须过**：`smoke-install.mjs` 在临时 HOME 里真实地 `npm install -g`，第一次运行 `sift --version` 要建好环境、装好 sift-guide，第二次运行不得重复准备；`audit --help` 可达。Dry Run / Publish / CI 都跑它，所以 runner 要有 Python 3.10+ 并能访问 PyPI。
+- **首次运行的真实链路必须过**：`smoke-install.mjs` 在临时 HOME 里真实地 `npm install -g`，第一次运行 `sift --version` 要建好环境、装好 sift-guide，第二次运行不得重复准备；装进去的技能内容变了要跟着更新，用户改过或删掉的不动；`audit --help` 可达。Dry Run / Publish / CI 都跑它，所以 runner 要有 Python 3.10+ 并能访问 PyPI。
 - **本地演练**：`node scripts/release/wheel.mjs`（可加 `--python <解释器>`）→ `node scripts/release/build-artifacts.mjs` → `npm run release:verify`。本地 pip 走镜像时照常设 `PIP_INDEX_URL`。
 - **Promote/Publish 的 OIDC 前置**：npm ≥ 11.21（两条工作流已钉 11.21.3），且 context-sift / cannbot-sift 各要在 npmjs.com 的 trusted publisher 里**按工作流文件各自立一条配置**（environment 用 `npm-release`）：`release-promote.yml` 那条须显式勾选 **Allow npm dist-tag**（默认关闭，`npm publish` 不带 dist-tag 权限），`release-publish.yml` 那条须显式允许 `npm publish`（2026-09 之后新建的 trusted publisher 默认只允许 `npm stage publish`）。漏掉其一，Promote 首跑会在 `dist-tag add` 上 `ENEEDAUTH`/403。

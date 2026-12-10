@@ -10,6 +10,14 @@ import { REGISTRY } from './registry.mjs'
 import { SMOKE_COLUMNS, auditHelpProblem, npmInvocation } from './util.mjs'
 
 export const SKILL_NAME = 'sift-guide'
+
+// sift-guide 的两处落点与状态文件(路径规则与 src/sift/guide/__init__.py 保持一致:状态文件按文件路径记下写入内容的摘要)
+export const guideSkillFiles = (home) => ['.claude', path.join('.config', 'opencode')].map((dir) => path.join(home, dir, 'skills', SKILL_NAME, 'SKILL.md'))
+export const guideStateFile = (home) => path.join(home, '.cache', 'sift', 'guide.json')
+export function readGuideState(home) {
+  const file = guideStateFile(home)
+  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
+}
 // 首次运行包含「建环境 + 装依赖」,要访问 PyPI,给足时间
 const FIRST_RUN_TIMEOUT_MS = 15 * 60_000
 
@@ -75,6 +83,7 @@ export function assertInstalled({ sandbox, prefix = sandbox.prefix, version, lab
   }
   if (/first run|sift-guide/.test(first.stdout)) problems.push('sift --version: first-run notices leaked into stdout')
   if (!/first run/.test(first.stderr ?? '')) problems.push('first run did not announce the Python setup on stderr')
+  if (!/sift-guide/.test(first.stderr ?? '')) problems.push('first run did not announce the sift-guide sync on stderr')
 
   // 2. 环境确实建好了:状态文件记录的是本版本;装进去的 sift 带全包数据(报告模板 / 默认配置 / SKILL.md)
   const { dir, state } = provisionedEnvironment(sandbox, version)
@@ -96,13 +105,12 @@ export function assertInstalled({ sandbox, prefix = sandbox.prefix, version, lab
   }
   if (fs.existsSync(`${dir}.lock`)) problems.push(`provisioning lock was not released: ${dir}.lock`)
 
-  // 3. 首次运行已自动把 sift-guide 装进两处 skills 目录并落下「已装」标记——用户装完不需要再做任何事
-  const skillFiles = [path.join(sandbox.home, '.claude', 'skills', SKILL_NAME, 'SKILL.md'), path.join(sandbox.home, '.config', 'opencode', 'skills', SKILL_NAME, 'SKILL.md')]
-  for (const file of skillFiles) {
+  // 3. 首次运行已把 sift-guide 同步到两处 skills 目录,并在状态文件里记下写入的内容——用户装完不需要再做任何事
+  //    (升级后的更新、用户改动与删除的处理见 smoke-install.mjs)
+  for (const file of guideSkillFiles(sandbox.home)) {
     if (!fs.existsSync(file) || fs.statSync(file).size < 1000) problems.push(`sift-guide not installed on first run: ${file}`)
   }
-  const stamp = path.join(sandbox.home, '.cache', 'sift', 'guide-installed')
-  if (!fs.existsSync(stamp)) problems.push(`guide-installed stamp missing: ${stamp}`)
+  if (Object.keys(readGuideState(sandbox.home)).length !== 2) problems.push(`guide state file does not record both skills: ${guideStateFile(sandbox.home)}`)
 
   // 4. 第二次运行直接拉起:不再有准备提示,环境目录没被动过
   const statePath = path.join(dir, STATE_FILE)
@@ -110,6 +118,7 @@ export function assertInstalled({ sandbox, prefix = sandbox.prefix, version, lab
   const second = run(['--version'])
   if (second.status !== 0 || (second.stdout ?? '').trim() !== `sift ${version}`) problems.push(`second run: sift --version → exit ${second.status}, ${JSON.stringify((second.stdout ?? '').trim())}`)
   if (/first run/.test(second.stderr ?? '')) problems.push('second run repeated the Python setup')
+  if (/sift-guide/.test(second.stderr ?? '')) problems.push('second run repeated the sift-guide notice')
   if (before !== null && fs.statSync(statePath).mtimeMs !== before) problems.push('second run re-provisioned the Python environment')
 
   // 5. insight 直接调用的入口经启动器可达
@@ -117,5 +126,5 @@ export function assertInstalled({ sandbox, prefix = sandbox.prefix, version, lab
   if (auditHelpProblemText !== null) problems.push(`sift audit --help via launcher: ${auditHelpProblemText}`)
 
   if (problems.length > 0) throw new Error(`${label}:\n  ${problems.join('\n  ')}`)
-  console.log(`[install-check] ${label}: sift ${version} OK (${state?.mode} environment), guide auto-installed`)
+  console.log(`[install-check] ${label}: sift ${version} OK (${state?.mode} environment), guide synced`)
 }

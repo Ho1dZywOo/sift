@@ -1,4 +1,5 @@
-// 启动器(lib/launch.mjs):参数 / 退出码 / 信号透传、父进程自报、sift-guide 首启安装。
+// 启动器(lib/launch.mjs):参数 / 退出码 / 信号透传、父进程自报。
+// sift-guide 技能由 sift 真身启动时自行同步(src/sift/guide,规则见 tests/test_guide_sync.py),启动器不参与。
 // Python 环境的准备(lib/python.mjs)见 python.test.mjs;真实安装链路见 scripts/release/smoke-install.mjs。
 
 import assert from 'node:assert/strict'
@@ -7,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { GUIDE_STAMP, ensureGuide, launch, packageIdentity } from '../../lib/launch.mjs'
+import { launch, packageIdentity } from '../../lib/launch.mjs'
 
 async function withTemp(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sift-launch-test-'))
@@ -34,7 +35,6 @@ function writeFakeSift(dir, body = '') {
   return file
 }
 
-const noGuide = async () => false
 const runtime = (command, extraEnv = {}) => ({ command, args: [], extraEnv })
 // 假 sift 是 shebang 脚本,Windows 上跑不了;真实 Windows 行为由发布流水线的 smoke-install 在 runner 上验
 const skipOnWindows = { skip: process.platform === 'win32' ? 'fake sift is a POSIX shebang script' : false }
@@ -51,7 +51,6 @@ test('launch passes args through, reports its own pid, applies the runtime env, 
     const fake = writeFakeSift(dir)
     const exitCode = await launch(['vet', 'path with space/skill', '--flag=1'], {
       runtime: runtime(fake, { FAKE_EXTRA: 'from-runtime' }),
-      guide: noGuide,
       env: { ...process.env, RECORD: record, FAKE_EXIT: '7', SIFT_PARENT_PID: '1' },
     })
     assert.equal(exitCode, 7)
@@ -68,7 +67,7 @@ test('launch supports a runtime that runs sift through an interpreter (-c), as t
     const fake = writeFakeSift(dir)
     // -e 模式下 argv 从第 1 项起才是用户参数
     const source = "require('node:fs').writeFileSync(process.env.RECORD, JSON.stringify(process.argv.slice(1))); process.exit(5)"
-    const exitCode = await launch(['x'], { runtime: { command: process.execPath, args: ['-e', source], extraEnv: {} }, guide: noGuide, env: { ...process.env, RECORD: record, FAKE_EXIT: '5' } })
+    const exitCode = await launch(['x'], { runtime: { command: process.execPath, args: ['-e', source], extraEnv: {} }, env: { ...process.env, RECORD: record, FAKE_EXIT: '5' } })
     assert.equal(exitCode, 5)
     assert.deepEqual(JSON.parse(fs.readFileSync(record, 'utf8')), ['x'], 'runtime args come first, user args after')
   })
@@ -77,7 +76,7 @@ test('launch supports a runtime that runs sift through an interpreter (-c), as t
 test('launch maps a signal-killed child to 128+signal', skipOnWindows, async () => {
   await withTemp(async (dir) => {
     const fake = writeFakeSift(dir, "process.kill(process.pid, 'SIGKILL')")
-    assert.equal(await launch([], { runtime: runtime(fake), guide: noGuide, env: { ...process.env, RECORD: path.join(dir, 'r') } }), 137)
+    assert.equal(await launch([], { runtime: runtime(fake), env: { ...process.env, RECORD: path.join(dir, 'r') } }), 137)
   })
 })
 
@@ -85,7 +84,7 @@ test('launch forwards SIGTERM to the child and returns its exit code', skipOnWin
   await withTemp(async (dir) => {
     const ready = path.join(dir, 'ready')
     const fake = writeFakeSift(dir, "fs.writeFileSync(process.env.READY, ''); process.on('SIGTERM', () => process.exit(43))")
-    const launched = launch([], { runtime: runtime(fake), guide: noGuide, env: { ...process.env, RECORD: path.join(dir, 'r'), READY: ready, FAKE_STAY: '1' } })
+    const launched = launch([], { runtime: runtime(fake), env: { ...process.env, RECORD: path.join(dir, 'r'), READY: ready, FAKE_STAY: '1' } })
     for (let waited = 0; !fs.existsSync(ready); waited += 20) {
       assert.ok(waited < 10_000, 'fake sift never signalled readiness')
       await new Promise((resolve) => setTimeout(resolve, 20))
@@ -101,79 +100,13 @@ test('launch resolves 1 and prints a plain line when the runtime cannot be spawn
     let printed = ''
     console.error = (message) => (printed += message)
     try {
-      const exitCode = await launch([], { runtime: runtime(path.join(dir, 'missing')), guide: noGuide, env: { ...process.env, RECORD: path.join(dir, 'r') } })
+      const exitCode = await launch([], { runtime: runtime(path.join(dir, 'missing')), env: { ...process.env, RECORD: path.join(dir, 'r') } })
       assert.equal(exitCode, 1)
       assert.match(printed, /^sift: failed to start \(.*ENOENT/)
     } finally {
       console.error = original
     }
   })
-})
-
-test('ensureGuide installs once, then never again until the stamp is removed', skipOnWindows, async () => {
-  await withTemp(async (dir) => {
-    const record = path.join(dir, 'record.json')
-    const stamp = path.join(dir, 'stamp')
-    const fake = writeFakeSift(dir)
-    const env = { ...process.env, RECORD: record }
-    const warnings = []
-    const warn = (message) => warnings.push(message)
-
-    assert.equal(await ensureGuide({ runtime: runtime(fake), env, stamp, warn }), true)
-    assert.deepEqual(JSON.parse(fs.readFileSync(record, 'utf8')).args, ['guide', 'install'])
-    assert.ok(fs.existsSync(stamp), 'stamp must be written after a successful install')
-    assert.equal(await ensureGuide({ runtime: runtime(fake), env, stamp, warn }), false, 'second run must not install again')
-    assert.match(warnings[0], /sift-guide skill installed/)
-    assert.equal(warnings.length, 1)
-  })
-})
-
-test('ensureGuide honours SIFT_GUIDE=off and does not stamp a failed install', skipOnWindows, async () => {
-  await withTemp(async (dir) => {
-    const record = path.join(dir, 'record.json')
-    const stamp = path.join(dir, 'stamp')
-    const fake = writeFakeSift(dir)
-    const warn = () => {}
-    fs.writeFileSync(record, '')
-
-    assert.equal(await ensureGuide({ runtime: runtime(fake), env: { ...process.env, RECORD: record, SIFT_GUIDE: 'off' }, stamp, warn }), false)
-    assert.equal(fs.readFileSync(record, 'utf8'), '', 'off: sift must not be spawned for guide install')
-
-    assert.equal(await ensureGuide({ runtime: runtime(fake), env: { ...process.env, RECORD: record, FAKE_EXIT: '1' }, stamp, warn }), false)
-    assert.equal(fs.existsSync(stamp), false, 'a failed install must not be stamped')
-  })
-})
-
-test('ensureGuide resolves true even when the stamp cannot be written (marker failure must not kill the launcher)', skipOnWindows, async () => {
-  await withTemp(async (dir) => {
-    const record = path.join(dir, 'record.json')
-    const fake = writeFakeSift(dir)
-    // 父组件是普通文件 → mkdirSync 必抛 ENOTDIR(root 也拦得住),模拟 ~/.cache/sift 被 sudo 写成 root 属主 / 磁盘满
-    const blocker = path.join(dir, 'blocker')
-    fs.writeFileSync(blocker, '')
-    const stamp = path.join(blocker, 'guide-installed')
-    const warnings = []
-    const env = { ...process.env, RECORD: record }
-
-    const outcome = await ensureGuide({ runtime: runtime(fake), env, stamp, warn: (message) => warnings.push(message) })
-    assert.equal(outcome, true, 'guide install is idempotent; a failed marker write must resolve true, not throw')
-    assert.match(warnings[0], /sift-guide skill installed/)
-  })
-})
-
-test('launch does not pre-install the guide when the command itself is `sift guide ...`', skipOnWindows, async () => {
-  await withTemp(async (dir) => {
-    const record = path.join(dir, 'record.json')
-    const fake = writeFakeSift(dir)
-    let guideCalls = 0
-    await launch(['guide', 'install'], { runtime: runtime(fake), guide: async () => (guideCalls += 1), env: { ...process.env, RECORD: record } })
-    assert.equal(guideCalls, 0)
-    assert.deepEqual(JSON.parse(fs.readFileSync(record, 'utf8')).args, ['guide', 'install'])
-  })
-})
-
-test('the guide stamp lives under ~/.cache/sift (same place the Python side keeps its caches)', () => {
-  assert.equal(GUIDE_STAMP, path.join(os.homedir(), '.cache', 'sift', 'guide-installed'))
 })
 
 test('bin/sift.mjs exits 1 with a plain message when the package has no wheel', async () => {
@@ -187,7 +120,7 @@ test('bin/sift.mjs exits 1 with a plain message when the package has no wheel', 
     fs.copyFileSync(new URL('../../bin/sift.mjs', import.meta.url), path.join(dir, 'bin', 'sift.mjs'))
     const result = spawnSync(process.execPath, [path.join(dir, 'bin', 'sift.mjs'), '--version'], {
       encoding: 'utf8',
-      env: { ...process.env, HOME: dir, SIFT_GUIDE: 'off' },
+      env: { ...process.env, HOME: dir },
     })
     assert.equal(result.status, 1)
     assert.match(result.stderr, /sift: the sift wheel is missing from this package/)

@@ -15,4 +15,3 @@ import sift.cli.commands.audit  # noqa: F401
 import sift.cli.commands.gate  # noqa: F401
 import sift.cli.commands.trigger  # noqa: F401
 import sift.cli.commands.report  # noqa: F401
-import sift.cli.commands.guide  # noqa: F401

@@ -59,13 +59,21 @@ def test_every_process_entry_goes_through_main():
     assert "from sift.cli.main import main; main()" in launcher
 
 
-def test_entry_point_prints_chinese_help_through_a_non_utf8_stdout():
+def test_entry_point_prints_chinese_help_through_a_non_utf8_stdout(tmp_path):
     """子进程里把 stdout 逼成 cp1252(Windows 管道的条件),经 main() 入口打中文帮助必须成功且是 UTF-8。
 
     入口取 npm 启动器 --target 退路用的那条语句(与 console script 调的是同一个 main())。
     CI 上(GITHUB_ACTIONS)typer 会强制终端模式输出带 ANSI 转义,断言前去掉。
+    入口每次都会同步 sift-guide 技能:子进程的 home 指到临时目录,不碰真实的 ``~/.claude``。
     """
-    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONPATH": str(ROOT / "src"), "COLUMNS": "120"}
+    env = {
+        **os.environ,
+        "PYTHONIOENCODING": "cp1252",
+        "PYTHONPATH": str(ROOT / "src"),
+        "COLUMNS": "120",
+        "HOME": str(tmp_path),
+        "USERPROFILE": str(tmp_path),
+    }
     result = subprocess.run(
         [sys.executable, "-c", "from sift.cli.main import main; main()", "audit", "--help"],
         env=env,
