@@ -32,9 +32,9 @@ vet  analyze  init  add  eval  report  audit  inspect  freeze  gate
 # 用户提供 URL
 git clone <用户提供的URL> /tmp/sift
 cd /tmp/sift
-bash install.sh        # 一键：装 CLI + 本 guide skill + 验证环境
+bash install.sh        # 装 CLI + 验证环境
 # 或手动：pip install -e .
-sift --help      # 验证
+sift --help      # 验证；sift 每次启动时自动把本 guide skill 同步到 agent 的 skills 目录，不需要单独安装
 ```
 
 ### 环境检查

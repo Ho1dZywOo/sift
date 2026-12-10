@@ -4,19 +4,14 @@ echo === Sift Install ===
 echo.
 
 REM --- 1. Install sift CLI ---
-echo [1/3] Installing sift...
+echo [1/2] Installing sift...
 pip install -e . -q
 echo   sift installed
 
-REM --- 2. Install sift-guide ---
+REM --- 2. Verify ---
+REM sift syncs the sift-guide skill into the Claude Code / opencode skills directories every time it starts
 echo.
-echo [2/3] Installing sift-guide...
-REM Delegate to the CLI: pip / binary / npm distributions share one implementation
-sift guide install
-
-REM --- 3. Verify ---
-echo.
-echo [3/3] Verifying...
+echo [2/2] Verifying...
 sift --version >nul 2>&1
 if !errorlevel! equ 0 (
     echo   CLI:     OK
