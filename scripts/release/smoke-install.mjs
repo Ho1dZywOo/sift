@@ -67,8 +67,10 @@ for (const name of MAIN_PACKAGES) {
     const { state } = provisionedEnvironment(local, version)
     const packagedSkill = path.join(state.purelib, 'sift', 'guide', 'SKILL.md')
     const upgrade = (marker) => fs.appendFileSync(packagedSkill, `\n${marker}\n`)
+    // Windows 上写出的文本文件以 \r\n 换行(Python 的文本模式按系统换行符写入),比对前统一成 \n
     const expectSkill = (marker, what) => {
-      if (!fs.readFileSync(skillFile, 'utf8').endsWith(`\n${marker}\n`)) throw new Error(`${name} (local): ${what}`)
+      const text = fs.readFileSync(skillFile, 'utf8').replace(/\r\n/g, '\n')
+      if (!text.endsWith(`\n${marker}\n`)) throw new Error(`${name} (local): ${what}`)
     }
     upgrade('smoke marker: newer package content')
     if (!/sift-guide/.test(versionRun().stderr ?? '')) throw new Error(`${name} (local): a changed skill was not announced on update`)
